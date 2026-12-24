@@ -47,7 +47,6 @@ enum ContainerLifecycleState: String {
     case running = "Running"
 }
 
-@MainActor
 final class AndroidVMHost: ObservableObject {
     @Published var lifecycle: ContainerLifecycleState = .awaitingImage
     @Published var erofsMetadata: ErofsMetadata?
@@ -85,6 +84,7 @@ final class AndroidVMHost: ObservableObject {
         self.lifecycle = .awaitingImage
     }
 
+    @MainActor
     func importSystemErofs(from pickedURL: URL) async {
         setupError = nil
         lifecycle = .importing
@@ -287,6 +287,7 @@ final class AndroidVMHost: ObservableObject {
         installedApps = discovered
     }
 
+    @MainActor
     func installApkFromFiles(url: URL) async -> String {
         let granted = url.startAccessingSecurityScopedResource()
         defer {
@@ -429,7 +430,7 @@ final class AndroidVMHost: ObservableObject {
             overlayFS.mountReadOnly()
         }
         lifecycle = .booting
-        Task {
+        Task { @MainActor in
             try? await Task.sleep(nanoseconds: 350_000_000)
             self.refreshSystemDiscovery()
             self.lifecycle = .running

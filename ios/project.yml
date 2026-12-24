@@ -3,7 +3,6 @@ options:
   bundleIdPrefix: dev.droidpod
   deploymentTarget:
     iOS: "16.0"
-  xcodeVersion: "15.4"
   createIntermediateGroups: true
 
 settings:
@@ -12,12 +11,13 @@ settings:
     MARKETING_VERSION: "1.1.0"
     CURRENT_PROJECT_VERSION: "2"
     SWIFT_VERSION: "5.9"
+    SWIFT_STRICT_CONCURRENCY: minimal
     TARGETED_DEVICE_FAMILY: "1,2"
     SUPPORTS_MACCATALYST: NO
     ENABLE_BITCODE: NO
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
-    CODE_SIGNING_IDENTITY: ""
+    CODE_SIGN_IDENTITY: ""
 
 targets:
   DroidPod:
@@ -36,6 +36,9 @@ targets:
         INFOPLIST_FILE: DroidPod/Info.plist
         SWIFT_OBJC_BRIDGING_HEADER: DroidPod/Bridging/DroidPod-Bridging-Header.h
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-lz"
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/Frameworks"
@@ -45,7 +48,6 @@ targets:
       - sdk: Network.framework
       - sdk: Compression.framework
       - sdk: UniformTypeIdentifiers.framework
-      - sdk: libz.tbd
 schemes:
   DroidPod:
     build:

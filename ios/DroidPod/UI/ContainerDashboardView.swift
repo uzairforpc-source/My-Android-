@@ -92,7 +92,7 @@ struct ContainerDashboardView: View {
         ) { result in
             guard case .success(let urls) = result, let url = urls.first else { return }
             let kind = activeImportKind ?? .erofsImage
-            Task {
+            Task { @MainActor in
                 switch kind {
                 case .erofsImage:
                     await vmHost.importSystemErofs(from: url)
@@ -354,7 +354,7 @@ struct ContainerDashboardView: View {
 
     private func showToast(_ text: String) {
         toastMessage = text
-        Task {
+        Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_400_000_000)
             if toastMessage == text {
                 toastMessage = nil

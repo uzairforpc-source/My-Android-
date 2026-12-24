@@ -18,7 +18,6 @@ struct FlashedModule: Identifiable, Codable, Hashable {
     var enabled: Bool
 }
 
-@MainActor
 final class RecoveryZipFlasher: ObservableObject {
     @Published var isFlashing = false
     @Published var flashLogs: [String] = []
@@ -36,6 +35,7 @@ final class RecoveryZipFlasher: ObservableObject {
         flashedModules = decoded
     }
 
+    @MainActor
     func flashZip(from pickedURL: URL, overlayFS: OverlayFSManager) async -> Bool {
         isFlashing = true
         flashLogs = [
