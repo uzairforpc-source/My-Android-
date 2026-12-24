@@ -1,0 +1,55 @@
+name: DroidPod
+options:
+  bundleIdPrefix: dev.droidpod
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.4"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    PRODUCT_NAME: DroidPod
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_MACCATALYST: NO
+    ENABLE_BITCODE: NO
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGNING_REQUIRED: NO
+    CODE_SIGN_IDENTITY: ""
+
+targets:
+  DroidPod:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: DroidPod
+        excludes:
+          - "**/*.md"
+    info:
+      path: DroidPod/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.droidpod.container
+        INFOPLIST_FILE: DroidPod/Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: DroidPod/Bridging/DroidPod-Bridging-Header.h
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+    dependencies:
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: Network.framework
+      - sdk: UniformTypeIdentifiers.framework
+schemes:
+  DroidPod:
+    build:
+      targets:
+        DroidPod: all
+    run:
+      config: Debug
+    archive:
+      config: Release

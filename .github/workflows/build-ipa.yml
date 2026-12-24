@@ -1,0 +1,80 @@
+name: Build DroidPod Unsigned IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: 'Custom iOS Bundle Identifier'
+        required: false
+        default: 'dev.droidpod.container'
+
+jobs:
+  build-ipa:
+    name: Build Unsigned IPA (X-Loader Ready)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Select Stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: 'latest-stable'
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Prepare iOS App Icon Assets
+        run: |
+          ICON_SRC="src/assets/images/droidpod_app_icon_1798142165982.jpg"
+          ICON_DIR="ios/DroidPod/Resources/Assets.xcassets/AppIcon.appiconset"
+          mkdir -p "$ICON_DIR"
+          if [ -f "$ICON_SRC" ]; then
+            sips -s format png -z 1024 1024 "$ICON_SRC" --out "$ICON_DIR/AppIcon-1024.png"
+            sips -s format png -z 180 180 "$ICON_SRC" --out "$ICON_DIR/AppIcon-180.png"
+            sips -s format png -z 120 120 "$ICON_SRC" --out "$ICON_DIR/AppIcon-120.png"
+          fi
+
+      - name: Generate Xcode Project
+        working-directory: ios
+        run: |
+          if [ -n "${{ github.event.inputs.bundle_id }}" ]; then
+            sed -i '' "s/dev.droidpod.container/${{ github.event.inputs.bundle_id }}/g" project.yml
+          fi
+          xcodegen generate
+
+      - name: Build Unsigned Release App
+        working-directory: ios
+        run: |
+          xcodebuild build \
+            -project DroidPod.xcodeproj \
+            -scheme DroidPod \
+            -sdk iphoneos \
+            -configuration Release \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_STYLE="" \
+            PROVISIONING_PROFILE="" \
+            -derivedDataPath DerivedData
+
+      - name: Package Unsigned IPA
+        run: |
+          rm -rf Payload DroidPod-unsigned.ipa
+          mkdir -p Payload
+          cp -R ios/DerivedData/Build/Products/Release-iphoneos/DroidPod.app Payload/
+          zip -qry DroidPod-unsigned.ipa Payload
+          rm -rf Payload
+          ls -lh DroidPod-unsigned.ipa
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DroidPod-unsigned-ipa
+          path: DroidPod-unsigned.ipa
+          retention-days: 30

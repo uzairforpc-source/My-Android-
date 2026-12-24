@@ -1,0 +1,6 @@
+{
+  "name": "DroidPod",
+  "description": "GitHub-ready iOS Android container IPA project with first-launch system.erofs import, OverlayFS mount controls, and iOS Home Screen WebClip shortcuts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
