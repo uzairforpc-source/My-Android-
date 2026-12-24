@@ -17,7 +17,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Show Active Xcode & SDK
         run: |
@@ -40,11 +40,11 @@ jobs:
             python3 - << 'PY'
           import struct, zlib, os
           def make_png(w, h, path):
-              row = b'\x00' + (b'\x11\x18\x27\xff' * w)
+              row = b'\x00' + (b'\x11\x18\x27' * w)
               raw = row * h
               def chunk(tag, data):
                   return struct.pack('!I', len(data)) + tag + data + struct.pack('!I', zlib.crc32(tag + data) & 0xffffffff)
-              ihdr = struct.pack('!IIBBBBB', w, h, 8, 6, 0, 0, 0)
+              ihdr = struct.pack('!IIBBBBB', w, h, 8, 2, 0, 0, 0)
               png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
               with open(path, 'wb') as f:
                   f.write(png)
@@ -53,6 +53,7 @@ jobs:
               make_png(sz, sz, os.path.join(d, f"AppIcon-{sz}.png"))
           PY
           fi
+          ls -lh "$ICON_DIR"
 
       - name: Generate Xcode Project
         working-directory: ios
@@ -61,21 +62,33 @@ jobs:
             sed -i '' "s/dev.droidpod.container/${{ github.event.inputs.bundle_id }}/g" project.yml
           fi
           xcodegen generate
+          ls -la DroidPod.xcodeproj
 
       - name: Build Unsigned Release App
         working-directory: ios
         run: |
+          set -o pipefail
           xcodebuild build \
             -project DroidPod.xcodeproj \
             -scheme DroidPod \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -configuration Release \
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
-            -derivedDataPath DerivedData
+            -derivedDataPath DerivedData 2>&1 | tee xcodebuild.log
+          test -d DerivedData/Build/Products/Release-iphoneos/DroidPod.app
+
+      - name: Show Build Errors On Failure
+        if: failure()
+        working-directory: ios
+        run: |
+          if [ -f xcodebuild.log ]; then
+            grep -nE "error:|fatal error:|Undefined symbols|Multiple commands" xcodebuild.log || tail -n 80 xcodebuild.log
+          fi
 
       - name: Package Unsigned IPA
         run: |
@@ -87,7 +100,7 @@ jobs:
           ls -lh DroidPod-unsigned.ipa
 
       - name: Upload Unsigned IPA Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: DroidPod-unsigned-ipa
           path: DroidPod-unsigned.ipa
