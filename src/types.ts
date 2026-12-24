@@ -1,4 +1,4 @@
-export type StudioTab = 'pipeline' | 'mount' | 'shortcuts' | 'source';
+export type StudioTab = 'pipeline' | 'launcher' | 'mount' | 'shortcuts' | 'source';
 
 export interface BuildConfig {
   appName: string;
@@ -33,6 +33,20 @@ export interface OverlayDelta {
   updatedAt: string;
 }
 
+export interface BuildPropItem {
+  key: string;
+  value: string;
+}
+
+export interface FlashedZipRecord {
+  id: string;
+  name: string;
+  kind: 'Magisk Module' | 'GApps / System Addon' | 'System Overlay ZIP';
+  fileCount: number;
+  extractedPaths: string[];
+  flashedAt: string;
+}
+
 export interface AndroidAppItem {
   id: string;
   displayName: string;
@@ -40,6 +54,7 @@ export interface AndroidAppItem {
   apkPath: string;
   accentColor: string;
   systemApp: boolean;
+  windowType?: 'settings' | 'files' | 'propedit' | 'recovery' | 'apk' | 'shell' | 'generic';
 }
 
 export interface RepoFileEntry {

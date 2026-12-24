@@ -1,14 +1,17 @@
 import { useState } from 'react';
-import { Code2, Download, HardDrive, Layers, Rocket, Smartphone } from 'lucide-react';
+import { Code2, Download, HardDrive, Layers, Rocket, Smartphone, TabletSmartphone } from 'lucide-react';
 import type {
   AndroidAppItem,
   BuildConfig,
+  BuildPropItem,
   ErofsSuperblock,
+  FlashedZipRecord,
   MountMode,
   OverlayDelta,
   StudioTab,
 } from './types';
 import { PipelineView } from './components/PipelineView';
+import { RecoveryAndTwoyiView } from './components/RecoveryAndTwoyiView';
 import { MountLabView } from './components/MountLabView';
 import { ShortcutsView } from './components/ShortcutsView';
 import { SourceBrowserView } from './components/SourceBrowserView';
@@ -16,19 +19,48 @@ import { SourceBrowserView } from './components/SourceBrowserView';
 const INITIAL_APPS: AndroidAppItem[] = [
   {
     id: 'com.android.settings',
-    displayName: 'Android Settings',
+    displayName: 'Settings',
     packageName: 'com.android.settings',
     apkPath: '/system/priv-app/Settings/Settings.apk',
     accentColor: '#2563EB',
     systemApp: true,
+    windowType: 'settings',
   },
   {
-    id: 'com.android.documentsui',
-    displayName: 'Files',
-    packageName: 'com.android.documentsui',
-    apkPath: '/system/priv-app/DocumentsUI/DocumentsUI.apk',
+    id: 'dev.droidpod.files',
+    displayName: 'Root Files',
+    packageName: 'dev.droidpod.files',
+    apkPath: '/system/priv-app/RootFiles/RootFiles.apk',
     accentColor: '#0284C7',
     systemApp: true,
+    windowType: 'files',
+  },
+  {
+    id: 'dev.droidpod.propedit',
+    displayName: 'Prop Editor',
+    packageName: 'dev.droidpod.propedit',
+    apkPath: '/system/app/PropEditor/PropEditor.apk',
+    accentColor: '#0D9488',
+    systemApp: true,
+    windowType: 'propedit',
+  },
+  {
+    id: 'dev.droidpod.recovery',
+    displayName: 'Recovery ZIP',
+    packageName: 'dev.droidpod.recovery',
+    apkPath: '/system/priv-app/RecoveryFlasher/RecoveryFlasher.apk',
+    accentColor: '#D97706',
+    systemApp: true,
+    windowType: 'recovery',
+  },
+  {
+    id: 'dev.droidpod.apkinstaller',
+    displayName: 'APK Installer',
+    packageName: 'dev.droidpod.apkinstaller',
+    apkPath: '/system/priv-app/PackageInstaller/PackageInstaller.apk',
+    accentColor: '#7C3AED',
+    systemApp: true,
+    windowType: 'apk',
   },
   {
     id: 'com.android.terminal',
@@ -37,23 +69,15 @@ const INITIAL_APPS: AndroidAppItem[] = [
     apkPath: '/system/app/Terminal/Terminal.apk',
     accentColor: '#16A34A',
     systemApp: true,
+    windowType: 'shell',
   },
-  {
-    id: 'org.lsposed.manager',
-    displayName: 'LSPosed',
-    packageName: 'org.lsposed.manager',
-    apkPath: '/system/priv-app/LSPosed/LSPosed.apk',
-    accentColor: '#7C3AED',
-    systemApp: true,
-  },
-  {
-    id: 'com.android.webview.shell',
-    displayName: 'Browser',
-    packageName: 'com.android.webview.shell',
-    apkPath: '/system/app/Browser2/Browser2.apk',
-    accentColor: '#D97706',
-    systemApp: true,
-  },
+];
+
+const INITIAL_PROPS: BuildPropItem[] = [
+  { key: 'ro.build.version.release', value: '14' },
+  { key: 'ro.product.model', value: 'Twoyi-iOS Container' },
+  { key: 'ro.sf.lcd_density', value: '420' },
+  { key: 'ro.debuggable', value: '1' },
 ];
 
 const NAV_ITEMS: { id: StudioTab; label: string; breadcrumb: string; icon: typeof Rocket }[] = [
@@ -62,6 +86,12 @@ const NAV_ITEMS: { id: StudioTab; label: string; breadcrumb: string; icon: typeo
     label: 'IPA Pipeline',
     breadcrumb: 'GitHub Actions & X-Loader',
     icon: Rocket,
+  },
+  {
+    id: 'launcher',
+    label: 'Twoyi & Recovery',
+    breadcrumb: 'Launcher GUI, Flash ZIP & Props',
+    icon: TabletSmartphone,
   },
   {
     id: 'mount',
@@ -92,9 +122,11 @@ export default function App() {
     minIOSVersion: '16.0',
   });
   const [superblock, setSuperblock] = useState<ErofsSuperblock | null>(null);
-  const [mountMode, setMountMode] = useState<MountMode>('unmounted');
+  const [mountMode, setMountMode] = useState<MountMode>('mounted_ro');
   const [deltas, setDeltas] = useState<OverlayDelta[]>([]);
   const [apps, setApps] = useState<AndroidAppItem[]>(INITIAL_APPS);
+  const [buildProps, setBuildProps] = useState<BuildPropItem[]>(INITIAL_PROPS);
+  const [flashedZips, setFlashedZips] = useState<FlashedZipRecord[]>([]);
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -224,7 +256,25 @@ export default function App() {
               onChangeConfig={setConfig}
               onDownloadRepo={handleDownloadRepo}
               isExporting={isExporting}
-              onOpenMountLab={() => setActiveTab('mount')}
+              onOpenMountLab={() => setActiveTab('launcher')}
+            />
+          )}
+
+          {activeTab === 'launcher' && (
+            <RecoveryAndTwoyiView
+              apps={apps}
+              onAddApp={(app) => setApps((prev) => [...prev, app])}
+              mountMode={mountMode}
+              onSetMountMode={setMountMode}
+              deltas={deltas}
+              onSetDeltas={setDeltas}
+              buildProps={buildProps}
+              onSetBuildProps={setBuildProps}
+              flashedZips={flashedZips}
+              onAddFlashedZip={(rec) => setFlashedZips((prev) => [rec, ...prev])}
+              onRemoveFlashedZip={(id) =>
+                setFlashedZips((prev) => prev.filter((item) => item.id !== id))
+              }
             />
           )}
 
