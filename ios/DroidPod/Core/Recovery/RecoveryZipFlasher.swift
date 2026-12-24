@@ -88,9 +88,10 @@ final class RecoveryZipFlasher: ObservableObject {
 
             if let propEntry = entryNames.first(where: { $0.name == "module.prop" }) {
                 kind = .magisk
-                let sz = Int(entries[propEntry.index].uncompressed_size)
+                var entryCopy = entries[propEntry.index]
+                let sz = Int(entryCopy.uncompressed_size)
                 var buf = [UInt8](repeating: 0, count: max(sz, 1))
-                let read = zip_extract_entry_to_memory(tempZipURL.path, &entries[propEntry.index], &buf, buf.count)
+                let read = zip_extract_entry_to_memory(tempZipURL.path, &entryCopy, &buf, buf.count)
                 if read > 0, let propText = String(bytes: buf.prefix(Int(read)), encoding: .utf8) {
                     let parsed = parseModuleProp(propText)
                     moduleName = parsed["name"] ?? moduleName
@@ -110,9 +111,10 @@ final class RecoveryZipFlasher: ObservableObject {
             }
 
             if let scriptEntry = entryNames.first(where: { $0.name == "META-INF/com/google/android/updater-script" }) {
-                let sz = Int(entries[scriptEntry.index].uncompressed_size)
+                var entryCopy = entries[scriptEntry.index]
+                let sz = Int(entryCopy.uncompressed_size)
                 var buf = [UInt8](repeating: 0, count: max(sz, 1))
-                let read = zip_extract_entry_to_memory(tempZipURL.path, &entries[scriptEntry.index], &buf, buf.count)
+                let read = zip_extract_entry_to_memory(tempZipURL.path, &entryCopy, &buf, buf.count)
                 if read > 0, let script = String(bytes: buf.prefix(Int(read)), encoding: .utf8) {
                     appendLog("- Parsing updater-script directives...")
                     applyUpdaterScript(script, overlayFS: overlayFS)

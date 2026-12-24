@@ -15,9 +15,11 @@ settings:
     TARGETED_DEVICE_FAMILY: "1,2"
     SUPPORTS_MACCATALYST: NO
     ENABLE_BITCODE: NO
+    CODE_SIGN_STYLE: Manual
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""
+    CODE_SIGN_ENTITLEMENTS: ""
 
 targets:
   DroidPod:
@@ -43,10 +45,7 @@ targets:
           - "$(inherited)"
           - "@executable_path/Frameworks"
     dependencies:
-      - sdk: Metal.framework
-      - sdk: MetalKit.framework
       - sdk: Network.framework
-      - sdk: Compression.framework
       - sdk: UniformTypeIdentifiers.framework
 schemes:
   DroidPod:

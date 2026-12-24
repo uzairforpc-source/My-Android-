@@ -32,10 +32,9 @@ jobs:
           ICON_SRC="src/assets/images/droidpod_app_icon_1798142165982.jpg"
           ICON_DIR="ios/DroidPod/Resources/Assets.xcassets/AppIcon.appiconset"
           mkdir -p "$ICON_DIR"
+          rm -f "$ICON_DIR"/AppIcon-120.png "$ICON_DIR"/AppIcon-180.png
           if [ -f "$ICON_SRC" ]; then
             sips -s format png -z 1024 1024 "$ICON_SRC" --out "$ICON_DIR/AppIcon-1024.png"
-            sips -s format png -z 180 180 "$ICON_SRC" --out "$ICON_DIR/AppIcon-180.png"
-            sips -s format png -z 120 120 "$ICON_SRC" --out "$ICON_DIR/AppIcon-120.png"
           else
             python3 - << 'PY'
           import struct, zlib, os
@@ -49,8 +48,7 @@ jobs:
               with open(path, 'wb') as f:
                   f.write(png)
           d = "ios/DroidPod/Resources/Assets.xcassets/AppIcon.appiconset"
-          for sz in (1024, 180, 120):
-              make_png(sz, sz, os.path.join(d, f"AppIcon-{sz}.png"))
+          make_png(1024, 1024, os.path.join(d, "AppIcon-1024.png"))
           PY
           fi
           ls -lh "$ICON_DIR"
@@ -76,7 +74,10 @@ jobs:
             -configuration Release \
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="" \
+            EXPANDED_CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             -derivedDataPath DerivedData 2>&1 | tee xcodebuild.log
@@ -87,7 +88,17 @@ jobs:
         working-directory: ios
         run: |
           if [ -f xcodebuild.log ]; then
-            grep -nE "error:|fatal error:|Undefined symbols|Multiple commands" xcodebuild.log || tail -n 80 xcodebuild.log
+            ERRORS=$(grep -E "error:|fatal error:|Undefined symbols|Multiple commands|ld: |actool" xcodebuild.log | head -n 30 || true)
+            if [ -n "$ERRORS" ]; then
+              echo "$ERRORS"
+              echo "$ERRORS" | head -n 5 | while IFS= read -r line; do
+                echo "::error::${line}"
+              done
+            else
+              tail -n 60 xcodebuild.log
+              TAIL=$(tail -n 10 xcodebuild.log | tr '\n' ' ')
+              echo "::error::${TAIL}"
+            fi
           fi
 
       - name: Package Unsigned IPA
