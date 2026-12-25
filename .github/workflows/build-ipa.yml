@@ -51,10 +51,15 @@ jobs:
             mkdir -p /tmp/mvk
             tar -xf /tmp/MoltenVK-ios.tar -C /tmp/mvk
             MVK_XCF=$(find /tmp/mvk -maxdepth 6 -name "MoltenVK.xcframework" -path "*static*" | head -n 1 || true)
-            MVK_INC=$(find /tmp/mvk -maxdepth 5 -type d -name "vulkan" | head -n 1 || true)
+            MVK_INC=$(find /tmp/mvk -maxdepth 5 -type f -path "*/vulkan/vulkan.h" | head -n 1 || true)
             if [ -n "$MVK_XCF" ] && [ -n "$MVK_INC" ] && [ -n "$(find "$MVK_XCF" -name "*.a" -o -name "MoltenVK" | head -n 1)" ]; then
+              MVK_INC_ROOT="$(dirname "$(dirname "$MVK_INC")")"
               cp -R "$MVK_XCF" ios/Vendor/MoltenVK.xcframework
-              cp -R "$MVK_INC" ios/Vendor/include/vulkan
+              cp -R "$MVK_INC_ROOT"/. ios/Vendor/include/
+              ls -la ios/Vendor/include/
+              test -f ios/Vendor/include/vulkan/vulkan.h
+              test -f ios/Vendor/include/vulkan/vulkan_metal.h
+              test -d ios/Vendor/include/vk_video || echo "Note: vk_video directory absent in tarball"
               python3 - << 'PY'
           import pathlib
           p = pathlib.Path("ios/project.yml")
