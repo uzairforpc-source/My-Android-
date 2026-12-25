@@ -49,6 +49,8 @@ targets:
     dependencies:
       - sdk: Metal.framework
       - sdk: QuartzCore.framework
+      - sdk: CoreGraphics.framework
+      - sdk: UIKit.framework
       - sdk: IOSurface.framework
       - sdk: Network.framework
       - sdk: UniformTypeIdentifiers.framework

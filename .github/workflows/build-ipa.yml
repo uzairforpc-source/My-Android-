@@ -9,11 +9,21 @@ on:
         description: 'Custom iOS Bundle Identifier'
         required: false
         default: 'dev.droidpod.container'
+      runner:
+        description: 'GitHub Actions macOS runner label'
+        type: choice
+        required: false
+        default: 'macos-15-intel'
+        options:
+          - macos-15-intel
+          - macos-15
+          - macos-latest
 
 jobs:
   build-ipa:
     name: Build Unsigned IPA (X-Loader Ready)
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 30
 
     steps:
       - name: Checkout Repository
@@ -21,6 +31,7 @@ jobs:
 
       - name: Show Active Xcode & SDK
         run: |
+          uname -m
           xcodebuild -version
           xcodebuild -showsdks
 
@@ -40,11 +51,8 @@ jobs:
             mkdir -p /tmp/mvk
             tar -xf /tmp/MoltenVK-ios.tar -C /tmp/mvk
             MVK_XCF=$(find /tmp/mvk -maxdepth 6 -name "MoltenVK.xcframework" -path "*static*" | head -n 1 || true)
-            if [ -z "$MVK_XCF" ]; then
-              MVK_XCF=$(find /tmp/mvk -maxdepth 6 -name "MoltenVK.xcframework" | head -n 1 || true)
-            fi
             MVK_INC=$(find /tmp/mvk -maxdepth 5 -type d -name "vulkan" | head -n 1 || true)
-            if [ -n "$MVK_XCF" ] && [ -n "$MVK_INC" ]; then
+            if [ -n "$MVK_XCF" ] && [ -n "$MVK_INC" ] && [ -n "$(find "$MVK_XCF" -name "*.a" -o -name "MoltenVK" | head -n 1)" ]; then
               cp -R "$MVK_XCF" ios/Vendor/MoltenVK.xcframework
               cp -R "$MVK_INC" ios/Vendor/include/vulkan
               python3 - << 'PY'
@@ -61,10 +69,10 @@ jobs:
                   '- sdk: UniformTypeIdentifiers.framework\n      - framework: Vendor/MoltenVK.xcframework\n        embed: false'
               )
               p.write_text(txt)
-              print("Injected MoltenVK.xcframework into ios/project.yml")
+              print("Injected static MoltenVK.xcframework into ios/project.yml")
           PY
             else
-              echo "MoltenVK layout unexpected; falling back to direct Apple Metal backend."
+              echo "Static MoltenVK.xcframework slice not found; falling back to direct Apple Metal 60/120Hz backend."
             fi
           else
             echo "MoltenVK download skipped; building with direct Apple Metal 60/120Hz backend."

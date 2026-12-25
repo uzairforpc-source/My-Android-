@@ -275,7 +275,8 @@ dp_vulkan_ctx_t *dp_vulkan_create(void *ca_metal_layer, uint32_t width, uint32_t
         ctx->metal_layer.framebufferOnly = NO;
         ctx->metal_layer.drawableSize = CGSizeMake(ctx->width, ctx->height);
         ctx->mtl_queue = [ctx->mtl_device newCommandQueue];
-        snprintf(ctx->device_name, sizeof(ctx->device_name), "%s", [[ctx->mtl_device name] UTF8String]);
+        const char *devName = [[ctx->mtl_device name] UTF8String];
+        snprintf(ctx->device_name, sizeof(ctx->device_name), "%s", devName ? devName : "Apple GPU");
         snprintf(ctx->api_version, sizeof(ctx->api_version), "Metal Direct");
         ctx->backend = DP_GFX_BACKEND_METAL_DIRECT;
         ctx->initialized = true;
