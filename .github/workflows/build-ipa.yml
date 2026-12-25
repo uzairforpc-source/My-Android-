@@ -139,10 +139,10 @@ jobs:
         working-directory: ios
         run: |
           if [ -f xcodebuild.log ]; then
-            ERRORS=$(grep -E "error:|fatal error:|Undefined symbols|Multiple commands|ld: |actool" xcodebuild.log | head -n 30 || true)
+            ERRORS=$(grep -E "(: error:|: fatal error:|Undefined symbols|Multiple commands produce|ld: |cannot find |ARC forbids|Build failed|FAILED)" xcodebuild.log | grep -vE "ExecuteExternalTool|^\s+/Applications/" | head -n 40 || true)
             if [ -n "$ERRORS" ]; then
               echo "$ERRORS"
-              echo "$ERRORS" | head -n 5 | while IFS= read -r line; do
+              echo "$ERRORS" | head -n 10 | while IFS= read -r line; do
                 echo "::error::${line}"
               done
             else

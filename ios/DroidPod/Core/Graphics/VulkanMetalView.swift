@@ -108,10 +108,10 @@ final class DroidPodMetalSurfaceView: UIView {
         guard let ctx = bridgeCtx else { return }
         var st = dp_gfx_status_t()
         dp_vulkan_get_status(ctx, &st)
-        let deviceName = withUnsafeBytes(of: st.device_name) { ptr in
+        let deviceName = withUnsafeBytes(of: &st.device_name) { ptr in
             String(bytes: ptr.prefix { $0 != 0 }, encoding: .utf8) ?? "Apple Metal"
         }
-        let apiVersion = withUnsafeBytes(of: st.api_version) { ptr in
+        let apiVersion = withUnsafeBytes(of: &st.api_version) { ptr in
             String(bytes: ptr.prefix { $0 != 0 }, encoding: .utf8) ?? "Metal"
         }
         onTelemetry?(fps, deviceName, apiVersion, st.supports_120hz)

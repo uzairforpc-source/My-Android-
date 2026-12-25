@@ -15,73 +15,82 @@
 #define DP_HAVE_MOLTENVK 0
 #endif
 
-struct dp_vulkan_ctx {
-    __unsafe_unretained CAMetalLayer *metal_layer;
-    id<MTLDevice> mtl_device;
-    id<MTLCommandQueue> mtl_queue;
-    id<MTLTexture> frame_texture;
-    uint32_t frame_w;
-    uint32_t frame_h;
-    bool has_uploaded_frame;
+@interface DPVulkanCtx : NSObject {
+@public
+    __weak CAMetalLayer *metalLayer;
+    id<MTLDevice> mtlDevice;
+    id<MTLCommandQueue> mtlQueue;
+    id<MTLTexture> frameTexture;
+    uint32_t frameW;
+    uint32_t frameH;
+    bool hasUploadedFrame;
 
     uint32_t width;
     uint32_t height;
-    uint32_t target_hz;
-    uint64_t presented_frames;
+    uint32_t targetHz;
+    uint64_t presentedFrames;
     dp_gfx_backend_t backend;
     bool initialized;
-    char device_name[128];
-    char api_version[64];
+    char deviceName[128];
+    char apiVersion[64];
 
 #if DP_HAVE_MOLTENVK
-    VkInstance vk_instance;
-    VkSurfaceKHR vk_surface;
-    VkPhysicalDevice vk_physical_device;
-    VkDevice vk_device;
-    VkQueue vk_queue;
-    uint32_t vk_queue_family;
-    VkSwapchainKHR vk_swapchain;
-    VkExtent2D vk_extent;
-    VkFormat vk_format;
-    VkImage *vk_images;
-    uint32_t vk_image_count;
-    VkCommandPool vk_cmd_pool;
-    VkCommandBuffer vk_cmd_buffer;
-    VkSemaphore vk_img_available;
-    VkSemaphore vk_render_done;
-    VkFence vk_fence;
+    VkInstance vkInstance;
+    VkSurfaceKHR vkSurface;
+    VkPhysicalDevice vkPhysicalDevice;
+    VkDevice vkDevice;
+    VkQueue vkQueue;
+    uint32_t vkQueueFamily;
+    VkSwapchainKHR vkSwapchain;
+    VkExtent2D vkExtent;
+    VkFormat vkFormat;
+    VkImage *vkImages;
+    uint32_t vkImageCount;
+    VkCommandPool vkCmdPool;
+    VkCommandBuffer vkCmdBuffer;
+    VkSemaphore vkImgAvailable;
+    VkSemaphore vkRenderDone;
+    VkFence vkFence;
 #endif
-};
+}
+@end
+
+@implementation DPVulkanCtx
+@end
+
+static inline DPVulkanCtx *dp_unwrap(dp_vulkan_ctx_t *ctx) {
+    return ctx ? (__bridge DPVulkanCtx *)(void *)ctx : nil;
+}
 
 #if DP_HAVE_MOLTENVK
-static void dp_vk_destroy_swapchain(dp_vulkan_ctx_t *ctx) {
-    if (!ctx || ctx->vk_device == VK_NULL_HANDLE) return;
-    vkDeviceWaitIdle(ctx->vk_device);
-    if (ctx->vk_images) {
-        free(ctx->vk_images);
-        ctx->vk_images = NULL;
+static void dp_vk_destroy_swapchain(DPVulkanCtx *obj) {
+    if (!obj || obj->vkDevice == VK_NULL_HANDLE) return;
+    vkDeviceWaitIdle(obj->vkDevice);
+    if (obj->vkImages) {
+        free(obj->vkImages);
+        obj->vkImages = NULL;
     }
-    ctx->vk_image_count = 0;
-    if (ctx->vk_swapchain != VK_NULL_HANDLE) {
-        vkDestroySwapchainKHR(ctx->vk_device, ctx->vk_swapchain, NULL);
-        ctx->vk_swapchain = VK_NULL_HANDLE;
+    obj->vkImageCount = 0;
+    if (obj->vkSwapchain != VK_NULL_HANDLE) {
+        vkDestroySwapchainKHR(obj->vkDevice, obj->vkSwapchain, NULL);
+        obj->vkSwapchain = VK_NULL_HANDLE;
     }
 }
 
-static bool dp_vk_create_swapchain(dp_vulkan_ctx_t *ctx, uint32_t width, uint32_t height) {
+static bool dp_vk_create_swapchain(DPVulkanCtx *obj, uint32_t width, uint32_t height) {
     VkSurfaceCapabilitiesKHR caps;
-    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(ctx->vk_physical_device, ctx->vk_surface, &caps) != VK_SUCCESS) {
+    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(obj->vkPhysicalDevice, obj->vkSurface, &caps) != VK_SUCCESS) {
         return false;
     }
 
-    uint32_t fmt_count = 0;
-    vkGetPhysicalDeviceSurfaceFormatsKHR(ctx->vk_physical_device, ctx->vk_surface, &fmt_count, NULL);
+    uint32_t fmtCount = 0;
+    vkGetPhysicalDeviceSurfaceFormatsKHR(obj->vkPhysicalDevice, obj->vkSurface, &fmtCount, NULL);
     VkSurfaceFormatKHR chosen = { VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
-    if (fmt_count > 0) {
-        VkSurfaceFormatKHR *fmts = (VkSurfaceFormatKHR *)calloc(fmt_count, sizeof(VkSurfaceFormatKHR));
-        vkGetPhysicalDeviceSurfaceFormatsKHR(ctx->vk_physical_device, ctx->vk_surface, &fmt_count, fmts);
+    if (fmtCount > 0) {
+        VkSurfaceFormatKHR *fmts = (VkSurfaceFormatKHR *)calloc(fmtCount, sizeof(VkSurfaceFormatKHR));
+        vkGetPhysicalDeviceSurfaceFormatsKHR(obj->vkPhysicalDevice, obj->vkSurface, &fmtCount, fmts);
         chosen = fmts[0];
-        for (uint32_t i = 0; i < fmt_count; i++) {
+        for (uint32_t i = 0; i < fmtCount; i++) {
             if (fmts[i].format == VK_FORMAT_B8G8R8A8_UNORM) {
                 chosen = fmts[i];
                 break;
@@ -100,353 +109,364 @@ static bool dp_vk_create_swapchain(dp_vulkan_ctx_t *ctx, uint32_t width, uint32_
         if (extent.height > caps.maxImageExtent.height) extent.height = caps.maxImageExtent.height;
     }
 
-    uint32_t image_count = caps.minImageCount + 1;
-    if (caps.maxImageCount > 0 && image_count > caps.maxImageCount) {
-        image_count = caps.maxImageCount;
+    uint32_t imageCount = caps.minImageCount + 1;
+    if (caps.maxImageCount > 0 && imageCount > caps.maxImageCount) {
+        imageCount = caps.maxImageCount;
     }
 
-    VkSwapchainCreateInfoKHR sc_info = {};
-    sc_info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
-    sc_info.surface = ctx->vk_surface;
-    sc_info.minImageCount = image_count;
-    sc_info.imageFormat = chosen.format;
-    sc_info.imageColorSpace = chosen.colorSpace;
-    sc_info.imageExtent = extent;
-    sc_info.imageArrayLayers = 1;
-    sc_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    sc_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    sc_info.preTransform = caps.currentTransform;
-    sc_info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    sc_info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
-    sc_info.clipped = VK_TRUE;
+    VkSwapchainCreateInfoKHR scInfo = {};
+    scInfo.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
+    scInfo.surface = obj->vkSurface;
+    scInfo.minImageCount = imageCount;
+    scInfo.imageFormat = chosen.format;
+    scInfo.imageColorSpace = chosen.colorSpace;
+    scInfo.imageExtent = extent;
+    scInfo.imageArrayLayers = 1;
+    scInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    scInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    scInfo.preTransform = caps.currentTransform;
+    scInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    scInfo.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    scInfo.clipped = VK_TRUE;
 
-    if (vkCreateSwapchainKHR(ctx->vk_device, &sc_info, NULL, &ctx->vk_swapchain) != VK_SUCCESS) {
+    if (vkCreateSwapchainKHR(obj->vkDevice, &scInfo, NULL, &obj->vkSwapchain) != VK_SUCCESS) {
         return false;
     }
 
-    ctx->vk_extent = extent;
-    ctx->vk_format = chosen.format;
-    vkGetSwapchainImagesKHR(ctx->vk_device, ctx->vk_swapchain, &ctx->vk_image_count, NULL);
-    if (ctx->vk_image_count > 0) {
-        ctx->vk_images = (VkImage *)calloc(ctx->vk_image_count, sizeof(VkImage));
-        vkGetSwapchainImagesKHR(ctx->vk_device, ctx->vk_swapchain, &ctx->vk_image_count, ctx->vk_images);
+    obj->vkExtent = extent;
+    obj->vkFormat = chosen.format;
+    vkGetSwapchainImagesKHR(obj->vkDevice, obj->vkSwapchain, &obj->vkImageCount, NULL);
+    if (obj->vkImageCount > 0) {
+        obj->vkImages = (VkImage *)calloc(obj->vkImageCount, sizeof(VkImage));
+        vkGetSwapchainImagesKHR(obj->vkDevice, obj->vkSwapchain, &obj->vkImageCount, obj->vkImages);
     }
-    return ctx->vk_image_count > 0;
+    return obj->vkImageCount > 0;
 }
 
-static bool dp_vk_init(dp_vulkan_ctx_t *ctx) {
-    const char *inst_exts[] = {
+static bool dp_vk_init(DPVulkanCtx *obj) {
+    CAMetalLayer *layer = obj->metalLayer;
+    if (!layer) return false;
+
+    const char *instExts[] = {
         VK_KHR_SURFACE_EXTENSION_NAME,
         VK_EXT_METAL_SURFACE_EXTENSION_NAME
     };
 
-    VkApplicationInfo app_info = {};
-    app_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-    app_info.pApplicationName = "DroidPod";
-    app_info.applicationVersion = VK_MAKE_VERSION(1, 2, 0);
-    app_info.pEngineName = "DroidPod-MoltenVK";
-    app_info.engineVersion = VK_MAKE_VERSION(1, 2, 0);
-    app_info.apiVersion = VK_API_VERSION_1_2;
+    VkApplicationInfo appInfo = {};
+    appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+    appInfo.pApplicationName = "DroidPod";
+    appInfo.applicationVersion = VK_MAKE_VERSION(1, 2, 0);
+    appInfo.pEngineName = "DroidPod-MoltenVK";
+    appInfo.engineVersion = VK_MAKE_VERSION(1, 2, 0);
+    appInfo.apiVersion = VK_API_VERSION_1_2;
 
     VkInstanceCreateInfo ci = {};
     ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
-    ci.pApplicationInfo = &app_info;
+    ci.pApplicationInfo = &appInfo;
     ci.enabledExtensionCount = 2;
-    ci.ppEnabledExtensionNames = inst_exts;
+    ci.ppEnabledExtensionNames = instExts;
 
-    if (vkCreateInstance(&ci, NULL, &ctx->vk_instance) != VK_SUCCESS) {
+    if (vkCreateInstance(&ci, NULL, &obj->vkInstance) != VK_SUCCESS) {
         return false;
     }
 
-    VkMetalSurfaceCreateInfoEXT surf_info = {};
-    surf_info.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
-    surf_info.pLayer = ctx->metal_layer;
+    VkMetalSurfaceCreateInfoEXT surfInfo = {};
+    surfInfo.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
+    surfInfo.pLayer = layer;
 
-    if (vkCreateMetalSurfaceEXT(ctx->vk_instance, &surf_info, NULL, &ctx->vk_surface) != VK_SUCCESS) {
+    if (vkCreateMetalSurfaceEXT(obj->vkInstance, &surfInfo, NULL, &obj->vkSurface) != VK_SUCCESS) {
         return false;
     }
 
-    uint32_t gpu_count = 0;
-    vkEnumeratePhysicalDevices(ctx->vk_instance, &gpu_count, NULL);
-    if (gpu_count == 0) return false;
-    VkPhysicalDevice *gpus = (VkPhysicalDevice *)calloc(gpu_count, sizeof(VkPhysicalDevice));
-    vkEnumeratePhysicalDevices(ctx->vk_instance, &gpu_count, gpus);
-    ctx->vk_physical_device = gpus[0];
+    uint32_t gpuCount = 0;
+    vkEnumeratePhysicalDevices(obj->vkInstance, &gpuCount, NULL);
+    if (gpuCount == 0) return false;
+    VkPhysicalDevice *gpus = (VkPhysicalDevice *)calloc(gpuCount, sizeof(VkPhysicalDevice));
+    vkEnumeratePhysicalDevices(obj->vkInstance, &gpuCount, gpus);
+    obj->vkPhysicalDevice = gpus[0];
     free(gpus);
 
     VkPhysicalDeviceProperties props;
-    vkGetPhysicalDeviceProperties(ctx->vk_physical_device, &props);
-    snprintf(ctx->device_name, sizeof(ctx->device_name), "%s (MoltenVK)", props.deviceName);
-    snprintf(ctx->api_version, sizeof(ctx->api_version), "Vulkan %u.%u.%u",
+    vkGetPhysicalDeviceProperties(obj->vkPhysicalDevice, &props);
+    snprintf(obj->deviceName, sizeof(obj->deviceName), "%s (MoltenVK)", props.deviceName);
+    snprintf(obj->apiVersion, sizeof(obj->apiVersion), "Vulkan %u.%u.%u",
              VK_VERSION_MAJOR(props.apiVersion),
              VK_VERSION_MINOR(props.apiVersion),
              VK_VERSION_PATCH(props.apiVersion));
 
-    uint32_t qf_count = 0;
-    vkGetPhysicalDeviceQueueFamilyProperties(ctx->vk_physical_device, &qf_count, NULL);
-    VkQueueFamilyProperties *qfs = (VkQueueFamilyProperties *)calloc(qf_count, sizeof(VkQueueFamilyProperties));
-    vkGetPhysicalDeviceQueueFamilyProperties(ctx->vk_physical_device, &qf_count, qfs);
-    uint32_t chosen_qf = 0;
-    bool found_qf = false;
-    for (uint32_t i = 0; i < qf_count; i++) {
-        VkBool32 can_present = VK_FALSE;
-        vkGetPhysicalDeviceSurfaceSupportKHR(ctx->vk_physical_device, i, ctx->vk_surface, &can_present);
-        if ((qfs[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && can_present) {
-            chosen_qf = i;
-            found_qf = true;
+    uint32_t qfCount = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(obj->vkPhysicalDevice, &qfCount, NULL);
+    VkQueueFamilyProperties *qfs = (VkQueueFamilyProperties *)calloc(qfCount, sizeof(VkQueueFamilyProperties));
+    vkGetPhysicalDeviceQueueFamilyProperties(obj->vkPhysicalDevice, &qfCount, qfs);
+    uint32_t chosenQf = 0;
+    bool foundQf = false;
+    for (uint32_t i = 0; i < qfCount; i++) {
+        VkBool32 canPresent = VK_FALSE;
+        vkGetPhysicalDeviceSurfaceSupportKHR(obj->vkPhysicalDevice, i, obj->vkSurface, &canPresent);
+        if ((qfs[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && canPresent) {
+            chosenQf = i;
+            foundQf = true;
             break;
         }
     }
     free(qfs);
-    if (!found_qf) return false;
-    ctx->vk_queue_family = chosen_qf;
+    if (!foundQf) return false;
+    obj->vkQueueFamily = chosenQf;
 
     float priority = 1.0f;
     VkDeviceQueueCreateInfo qci = {};
     qci.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
-    qci.queueFamilyIndex = chosen_qf;
+    qci.queueFamilyIndex = chosenQf;
     qci.queueCount = 1;
     qci.pQueuePriorities = &priority;
 
-    const char *dev_exts[] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
+    const char *devExts[] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
     VkDeviceCreateInfo dci = {};
     dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
     dci.enabledExtensionCount = 1;
-    dci.ppEnabledExtensionNames = dev_exts;
+    dci.ppEnabledExtensionNames = devExts;
 
-    if (vkCreateDevice(ctx->vk_physical_device, &dci, NULL, &ctx->vk_device) != VK_SUCCESS) {
+    if (vkCreateDevice(obj->vkPhysicalDevice, &dci, NULL, &obj->vkDevice) != VK_SUCCESS) {
         return false;
     }
-    vkGetDeviceQueue(ctx->vk_device, chosen_qf, 0, &ctx->vk_queue);
+    vkGetDeviceQueue(obj->vkDevice, chosenQf, 0, &obj->vkQueue);
 
     VkCommandPoolCreateInfo cpci = {};
     cpci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     cpci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    cpci.queueFamilyIndex = chosen_qf;
-    if (vkCreateCommandPool(ctx->vk_device, &cpci, NULL, &ctx->vk_cmd_pool) != VK_SUCCESS) {
+    cpci.queueFamilyIndex = chosenQf;
+    if (vkCreateCommandPool(obj->vkDevice, &cpci, NULL, &obj->vkCmdPool) != VK_SUCCESS) {
         return false;
     }
 
     VkCommandBufferAllocateInfo cbai = {};
     cbai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    cbai.commandPool = ctx->vk_cmd_pool;
+    cbai.commandPool = obj->vkCmdPool;
     cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     cbai.commandBufferCount = 1;
-    if (vkAllocateCommandBuffers(ctx->vk_device, &cbai, &ctx->vk_cmd_buffer) != VK_SUCCESS) {
+    if (vkAllocateCommandBuffers(obj->vkDevice, &cbai, &obj->vkCmdBuffer) != VK_SUCCESS) {
         return false;
     }
 
     VkSemaphoreCreateInfo sci = {};
     sci.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-    vkCreateSemaphore(ctx->vk_device, &sci, NULL, &ctx->vk_img_available);
-    vkCreateSemaphore(ctx->vk_device, &sci, NULL, &ctx->vk_render_done);
+    vkCreateSemaphore(obj->vkDevice, &sci, NULL, &obj->vkImgAvailable);
+    vkCreateSemaphore(obj->vkDevice, &sci, NULL, &obj->vkRenderDone);
 
     VkFenceCreateInfo fci = {};
     fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     fci.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-    vkCreateFence(ctx->vk_device, &fci, NULL, &ctx->vk_fence);
+    vkCreateFence(obj->vkDevice, &fci, NULL, &obj->vkFence);
 
-    if (!dp_vk_create_swapchain(ctx, ctx->width, ctx->height)) {
+    if (!dp_vk_create_swapchain(obj, obj->width, obj->height)) {
         return false;
     }
 
-    ctx->backend = DP_GFX_BACKEND_MOLTENVK;
-    ctx->initialized = true;
+    obj->backend = DP_GFX_BACKEND_MOLTENVK;
+    obj->initialized = true;
     return true;
 }
 #endif
 
 dp_vulkan_ctx_t *dp_vulkan_create(void *ca_metal_layer, uint32_t width, uint32_t height, uint32_t target_hz) {
     if (!ca_metal_layer) return NULL;
-    dp_vulkan_ctx_t *ctx = (dp_vulkan_ctx_t *)calloc(1, sizeof(dp_vulkan_ctx_t));
-    if (!ctx) return NULL;
+    DPVulkanCtx *obj = [[DPVulkanCtx alloc] init];
+    if (!obj) return NULL;
 
-    ctx->metal_layer = (__bridge CAMetalLayer *)ca_metal_layer;
-    ctx->width = width > 0 ? width : 1;
-    ctx->height = height > 0 ? height : 1;
-    ctx->target_hz = (target_hz == 120) ? 120 : 60;
+    CAMetalLayer *layer = (__bridge CAMetalLayer *)ca_metal_layer;
+    obj->metalLayer = layer;
+    obj->width = width > 0 ? width : 1;
+    obj->height = height > 0 ? height : 1;
+    obj->targetHz = (target_hz == 120) ? 120 : 60;
 
-    ctx->mtl_device = MTLCreateSystemDefaultDevice();
-    if (ctx->mtl_device) {
-        ctx->metal_layer.device = ctx->mtl_device;
-        ctx->metal_layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
-        ctx->metal_layer.framebufferOnly = NO;
-        ctx->metal_layer.drawableSize = CGSizeMake(ctx->width, ctx->height);
-        ctx->mtl_queue = [ctx->mtl_device newCommandQueue];
-        const char *devName = [[ctx->mtl_device name] UTF8String];
-        snprintf(ctx->device_name, sizeof(ctx->device_name), "%s", devName ? devName : "Apple GPU");
-        snprintf(ctx->api_version, sizeof(ctx->api_version), "Metal Direct");
-        ctx->backend = DP_GFX_BACKEND_METAL_DIRECT;
-        ctx->initialized = true;
+    obj->mtlDevice = MTLCreateSystemDefaultDevice();
+    if (obj->mtlDevice) {
+        layer.device = obj->mtlDevice;
+        layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+        layer.framebufferOnly = NO;
+        layer.drawableSize = CGSizeMake(obj->width, obj->height);
+        obj->mtlQueue = [obj->mtlDevice newCommandQueue];
+        const char *devName = [[obj->mtlDevice name] UTF8String];
+        snprintf(obj->deviceName, sizeof(obj->deviceName), "%s", devName ? devName : "Apple GPU");
+        snprintf(obj->apiVersion, sizeof(obj->apiVersion), "Metal Direct");
+        obj->backend = DP_GFX_BACKEND_METAL_DIRECT;
+        obj->initialized = true;
     }
 
 #if DP_HAVE_MOLTENVK
-    if (!dp_vk_init(ctx)) {
-        // Stay gracefully on Metal direct if swapchain/Vulkan initialization fails
-        if (ctx->mtl_device) {
-            ctx->backend = DP_GFX_BACKEND_METAL_DIRECT;
-            ctx->initialized = true;
+    if (!dp_vk_init(obj)) {
+        if (obj->mtlDevice) {
+            obj->backend = DP_GFX_BACKEND_METAL_DIRECT;
+            obj->initialized = true;
         }
     }
 #endif
 
-    return ctx;
+    return (dp_vulkan_ctx_t *)CFBridgingRetain(obj);
 }
 
 void dp_vulkan_destroy(dp_vulkan_ctx_t *ctx) {
     if (!ctx) return;
+    DPVulkanCtx *obj = CFBridgingRelease((CFTypeRef)ctx);
 #if DP_HAVE_MOLTENVK
-    if (ctx->vk_device != VK_NULL_HANDLE) {
-        dp_vk_destroy_swapchain(ctx);
-        if (ctx->vk_fence != VK_NULL_HANDLE) vkDestroyFence(ctx->vk_device, ctx->vk_fence, NULL);
-        if (ctx->vk_img_available != VK_NULL_HANDLE) vkDestroySemaphore(ctx->vk_device, ctx->vk_img_available, NULL);
-        if (ctx->vk_render_done != VK_NULL_HANDLE) vkDestroySemaphore(ctx->vk_device, ctx->vk_render_done, NULL);
-        if (ctx->vk_cmd_pool != VK_NULL_HANDLE) vkDestroyCommandPool(ctx->vk_device, ctx->vk_cmd_pool, NULL);
-        vkDestroyDevice(ctx->vk_device, NULL);
+    if (obj->vkDevice != VK_NULL_HANDLE) {
+        dp_vk_destroy_swapchain(obj);
+        if (obj->vkFence != VK_NULL_HANDLE) vkDestroyFence(obj->vkDevice, obj->vkFence, NULL);
+        if (obj->vkImgAvailable != VK_NULL_HANDLE) vkDestroySemaphore(obj->vkDevice, obj->vkImgAvailable, NULL);
+        if (obj->vkRenderDone != VK_NULL_HANDLE) vkDestroySemaphore(obj->vkDevice, obj->vkRenderDone, NULL);
+        if (obj->vkCmdPool != VK_NULL_HANDLE) vkDestroyCommandPool(obj->vkDevice, obj->vkCmdPool, NULL);
+        vkDestroyDevice(obj->vkDevice, NULL);
     }
-    if (ctx->vk_surface != VK_NULL_HANDLE && ctx->vk_instance != VK_NULL_HANDLE) {
-        vkDestroySurfaceKHR(ctx->vk_instance, ctx->vk_surface, NULL);
+    if (obj->vkSurface != VK_NULL_HANDLE && obj->vkInstance != VK_NULL_HANDLE) {
+        vkDestroySurfaceKHR(obj->vkInstance, obj->vkSurface, NULL);
     }
-    if (ctx->vk_instance != VK_NULL_HANDLE) {
-        vkDestroyInstance(ctx->vk_instance, NULL);
+    if (obj->vkInstance != VK_NULL_HANDLE) {
+        vkDestroyInstance(obj->vkInstance, NULL);
     }
 #endif
-    ctx->frame_texture = nil;
-    ctx->mtl_queue = nil;
-    ctx->mtl_device = nil;
-    free(ctx);
+    obj->frameTexture = nil;
+    obj->mtlQueue = nil;
+    obj->mtlDevice = nil;
 }
 
 void dp_vulkan_resize(dp_vulkan_ctx_t *ctx, uint32_t width, uint32_t height) {
-    if (!ctx || width == 0 || height == 0) return;
-    if (ctx->width == width && ctx->height == height) return;
-    ctx->width = width;
-    ctx->height = height;
-    ctx->metal_layer.drawableSize = CGSizeMake(width, height);
+    DPVulkanCtx *obj = dp_unwrap(ctx);
+    if (!obj || width == 0 || height == 0) return;
+    if (obj->width == width && obj->height == height) return;
+    obj->width = width;
+    obj->height = height;
+    CAMetalLayer *layer = obj->metalLayer;
+    if (layer) {
+        layer.drawableSize = CGSizeMake(width, height);
+    }
 #if DP_HAVE_MOLTENVK
-    if (ctx->backend == DP_GFX_BACKEND_MOLTENVK && ctx->vk_device != VK_NULL_HANDLE) {
-        dp_vk_destroy_swapchain(ctx);
-        dp_vk_create_swapchain(ctx, width, height);
+    if (obj->backend == DP_GFX_BACKEND_MOLTENVK && obj->vkDevice != VK_NULL_HANDLE) {
+        dp_vk_destroy_swapchain(obj);
+        dp_vk_create_swapchain(obj, width, height);
     }
 #endif
 }
 
 void dp_vulkan_set_target_hz(dp_vulkan_ctx_t *ctx, uint32_t target_hz) {
-    if (!ctx) return;
-    ctx->target_hz = (target_hz == 120) ? 120 : 60;
+    DPVulkanCtx *obj = dp_unwrap(ctx);
+    if (!obj) return;
+    obj->targetHz = (target_hz == 120) ? 120 : 60;
 }
 
 bool dp_vulkan_upload_rgba_frame(dp_vulkan_ctx_t *ctx, const uint8_t *rgba, uint32_t src_w, uint32_t src_h) {
-    if (!ctx || !rgba || src_w == 0 || src_h == 0 || !ctx->mtl_device) return false;
-    if (!ctx->frame_texture || ctx->frame_w != src_w || ctx->frame_h != src_h) {
+    DPVulkanCtx *obj = dp_unwrap(ctx);
+    if (!obj || !rgba || src_w == 0 || src_h == 0 || !obj->mtlDevice) return false;
+    if (!obj->frameTexture || obj->frameW != src_w || obj->frameH != src_h) {
         MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
                                                                                         width:src_w
                                                                                        height:src_h
                                                                                     mipmapped:NO];
         desc.usage = MTLTextureUsageShaderRead;
-        ctx->frame_texture = [ctx->mtl_device newTextureWithDescriptor:desc];
-        ctx->frame_w = src_w;
-        ctx->frame_h = src_h;
+        obj->frameTexture = [obj->mtlDevice newTextureWithDescriptor:desc];
+        obj->frameW = src_w;
+        obj->frameH = src_h;
     }
-    if (!ctx->frame_texture) return false;
+    if (!obj->frameTexture) return false;
     MTLRegion region = MTLRegionMake2D(0, 0, src_w, src_h);
-    [ctx->frame_texture replaceRegion:region mipmapLevel:0 withBytes:rgba bytesPerRow:src_w * 4];
-    ctx->has_uploaded_frame = true;
+    [obj->frameTexture replaceRegion:region mipmapLevel:0 withBytes:rgba bytesPerRow:src_w * 4];
+    obj->hasUploadedFrame = true;
     return true;
 }
 
 bool dp_vulkan_present_frame(dp_vulkan_ctx_t *ctx, float clear_r, float clear_g, float clear_b) {
-    if (!ctx || !ctx->initialized) return false;
+    DPVulkanCtx *obj = dp_unwrap(ctx);
+    if (!obj || !obj->initialized) return false;
 
 #if DP_HAVE_MOLTENVK
-    if (ctx->backend == DP_GFX_BACKEND_MOLTENVK && ctx->vk_swapchain != VK_NULL_HANDLE) {
-        vkWaitForFences(ctx->vk_device, 1, &ctx->vk_fence, VK_TRUE, UINT64_MAX);
-        uint32_t img_idx = 0;
-        VkResult acq = vkAcquireNextImageKHR(ctx->vk_device, ctx->vk_swapchain, UINT64_MAX,
-                                             ctx->vk_img_available, VK_NULL_HANDLE, &img_idx);
+    if (obj->backend == DP_GFX_BACKEND_MOLTENVK && obj->vkSwapchain != VK_NULL_HANDLE) {
+        vkWaitForFences(obj->vkDevice, 1, &obj->vkFence, VK_TRUE, UINT64_MAX);
+        uint32_t imgIdx = 0;
+        VkResult acq = vkAcquireNextImageKHR(obj->vkDevice, obj->vkSwapchain, UINT64_MAX,
+                                             obj->vkImgAvailable, VK_NULL_HANDLE, &imgIdx);
         if (acq == VK_ERROR_OUT_OF_DATE_KHR) {
-            dp_vk_destroy_swapchain(ctx);
-            dp_vk_create_swapchain(ctx, ctx->width, ctx->height);
+            dp_vk_destroy_swapchain(obj);
+            dp_vk_create_swapchain(obj, obj->width, obj->height);
             return false;
         }
         if (acq != VK_SUCCESS && acq != VK_SUBOPTIMAL_KHR) return false;
 
-        vkResetFences(ctx->vk_device, 1, &ctx->vk_fence);
-        vkResetCommandBuffer(ctx->vk_cmd_buffer, 0);
+        vkResetFences(obj->vkDevice, 1, &obj->vkFence);
+        vkResetCommandBuffer(obj->vkCmdBuffer, 0);
 
         VkCommandBufferBeginInfo bi = {};
         bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-        vkBeginCommandBuffer(ctx->vk_cmd_buffer, &bi);
+        vkBeginCommandBuffer(obj->vkCmdBuffer, &bi);
 
-        VkImage image = ctx->vk_images[img_idx];
-        VkImageMemoryBarrier to_dst = {};
-        to_dst.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        to_dst.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        to_dst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        to_dst.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        to_dst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        to_dst.image = image;
-        to_dst.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        to_dst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        vkCmdPipelineBarrier(ctx->vk_cmd_buffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                             VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &to_dst);
+        VkImage image = obj->vkImages[imgIdx];
+        VkImageMemoryBarrier toDst = {};
+        toDst.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        toDst.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        toDst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        toDst.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toDst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toDst.image = image;
+        toDst.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        toDst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(obj->vkCmdBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                             VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &toDst);
 
         VkClearColorValue cc = { { clear_r, clear_g, clear_b, 1.0f } };
         VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        vkCmdClearColorImage(ctx->vk_cmd_buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &cc, 1, &range);
+        vkCmdClearColorImage(obj->vkCmdBuffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &cc, 1, &range);
 
-        VkImageMemoryBarrier to_present = {};
-        to_present.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        to_present.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        to_present.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-        to_present.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        to_present.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        to_present.image = image;
-        to_present.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        to_present.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        vkCmdPipelineBarrier(ctx->vk_cmd_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                             VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &to_present);
+        VkImageMemoryBarrier toPresent = {};
+        toPresent.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        toPresent.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        toPresent.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        toPresent.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toPresent.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toPresent.image = image;
+        toPresent.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        toPresent.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(obj->vkCmdBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &toPresent);
 
-        vkEndCommandBuffer(ctx->vk_cmd_buffer);
+        vkEndCommandBuffer(obj->vkCmdBuffer);
 
-        VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
         VkSubmitInfo si = {};
         si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
         si.waitSemaphoreCount = 1;
-        si.pWaitSemaphores = &ctx->vk_img_available;
-        si.pWaitDstStageMask = &wait_stage;
+        si.pWaitSemaphores = &obj->vkImgAvailable;
+        si.pWaitDstStageMask = &waitStage;
         si.commandBufferCount = 1;
-        si.pCommandBuffers = &ctx->vk_cmd_buffer;
+        si.pCommandBuffers = &obj->vkCmdBuffer;
         si.signalSemaphoreCount = 1;
-        si.pSignalSemaphores = &ctx->vk_render_done;
-        if (vkQueueSubmit(ctx->vk_queue, 1, &si, ctx->vk_fence) != VK_SUCCESS) {
+        si.pSignalSemaphores = &obj->vkRenderDone;
+        if (vkQueueSubmit(obj->vkQueue, 1, &si, obj->vkFence) != VK_SUCCESS) {
             return false;
         }
 
         VkPresentInfoKHR pi = {};
         pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
         pi.waitSemaphoreCount = 1;
-        pi.pWaitSemaphores = &ctx->vk_render_done;
+        pi.pWaitSemaphores = &obj->vkRenderDone;
         pi.swapchainCount = 1;
-        pi.pSwapchains = &ctx->vk_swapchain;
-        pi.pImageIndices = &img_idx;
-        VkResult pres = vkQueuePresentKHR(ctx->vk_queue, &pi);
+        pi.pSwapchains = &obj->vkSwapchain;
+        pi.pImageIndices = &imgIdx;
+        VkResult pres = vkQueuePresentKHR(obj->vkQueue, &pi);
         if (pres == VK_ERROR_OUT_OF_DATE_KHR) {
-            dp_vk_destroy_swapchain(ctx);
-            dp_vk_create_swapchain(ctx, ctx->width, ctx->height);
+            dp_vk_destroy_swapchain(obj);
+            dp_vk_create_swapchain(obj, obj->width, obj->height);
         }
-        ctx->presented_frames++;
+        obj->presentedFrames++;
         return true;
     }
 #endif
 
-    if (!ctx->mtl_queue) return false;
+    CAMetalLayer *layer = obj->metalLayer;
+    if (!obj->mtlQueue || !layer) return false;
     @autoreleasepool {
-        id<CAMetalDrawable> drawable = [ctx->metal_layer nextDrawable];
+        id<CAMetalDrawable> drawable = [layer nextDrawable];
         if (!drawable) return false;
-        id<MTLCommandBuffer> cmd = [ctx->mtl_queue commandBuffer];
+        id<MTLCommandBuffer> cmd = [obj->mtlQueue commandBuffer];
         MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
         pass.colorAttachments[0].texture = drawable.texture;
         pass.colorAttachments[0].loadAction = MTLLoadActionClear;
@@ -456,7 +476,7 @@ bool dp_vulkan_present_frame(dp_vulkan_ctx_t *ctx, float clear_r, float clear_g,
         [enc endEncoding];
         [cmd presentDrawable:drawable];
         [cmd commit];
-        ctx->presented_frames++;
+        obj->presentedFrames++;
         return true;
     }
 }
@@ -464,16 +484,17 @@ bool dp_vulkan_present_frame(dp_vulkan_ctx_t *ctx, float clear_r, float clear_g,
 void dp_vulkan_get_status(dp_vulkan_ctx_t *ctx, dp_gfx_status_t *out_status) {
     if (!out_status) return;
     memset(out_status, 0, sizeof(dp_gfx_status_t));
-    if (!ctx) return;
+    DPVulkanCtx *obj = dp_unwrap(ctx);
+    if (!obj) return;
 
     NSInteger maxHz = [UIScreen mainScreen].maximumFramesPerSecond;
-    out_status->backend = ctx->backend;
-    out_status->initialized = ctx->initialized;
+    out_status->backend = obj->backend;
+    out_status->initialized = obj->initialized;
     out_status->supports_120hz = (maxHz >= 120);
-    out_status->target_hz = ctx->target_hz;
-    out_status->drawable_width = ctx->width;
-    out_status->drawable_height = ctx->height;
-    out_status->presented_frames = ctx->presented_frames;
-    strncpy(out_status->device_name, ctx->device_name, sizeof(out_status->device_name) - 1);
-    strncpy(out_status->api_version, ctx->api_version, sizeof(out_status->api_version) - 1);
+    out_status->target_hz = obj->targetHz;
+    out_status->drawable_width = obj->width;
+    out_status->drawable_height = obj->height;
+    out_status->presented_frames = obj->presentedFrames;
+    strncpy(out_status->device_name, obj->deviceName, sizeof(out_status->device_name) - 1);
+    strncpy(out_status->api_version, obj->apiVersion, sizeof(out_status->api_version) - 1);
 }
