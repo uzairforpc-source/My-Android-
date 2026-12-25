@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-25T07:29:11.438735+00:00",
+  "architecture": "arm64-v8a",
+  "graphicsBackend": "MoltenVK (VK_EXT_metal_surface)",
+  "mode": "clean-room-build-time-aot",
+  "apks": [],
+  "elfLibraries": [],
+  "rejectedNonArm64": []
+}

@@ -28,12 +28,14 @@ const TEXT_EXTENSIONS = new Set([
   '.plist',
   '.json',
   '.md',
+  '.py',
 ]);
 
 function detectLanguage(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   if (ext === '.swift') return 'swift';
-  if (ext === '.c' || ext === '.h') return 'c';
+  if (ext === '.c' || ext === '.h' || ext === '.m' || ext === '.mm') return 'c';
+  if (ext === '.py') return 'python';
   if (ext === '.yml' || ext === '.yaml') return 'yaml';
   if (ext === '.plist') return 'xml';
   if (ext === '.json') return 'json';
@@ -122,6 +124,7 @@ app.get('/api/repo-files', async (_req, res) => {
   try {
     const files: RepoFileEntry[] = [];
     await collectRepoFiles('.github', files);
+    await collectRepoFiles('scripts', files);
     await collectRepoFiles('ios', files);
     const readmePath = path.join(ROOT_DIR, 'README.md');
     if (fs.existsSync(readmePath)) {
@@ -153,6 +156,7 @@ app.post('/api/export-repo', async (req, res) => {
 
     const files: RepoFileEntry[] = [];
     await collectRepoFiles('.github', files);
+    await collectRepoFiles('scripts', files);
     await collectRepoFiles('ios', files);
 
     const readmePath = path.join(ROOT_DIR, 'README.md');

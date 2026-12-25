@@ -8,6 +8,8 @@ import type {
   FlashedZipRecord,
   MountMode,
   OverlayDelta,
+  OverlaySnapshotRecord,
+  SharedFileEntry,
   StudioTab,
 } from './types';
 import { PipelineView } from './components/PipelineView';
@@ -46,16 +48,16 @@ const INITIAL_APPS: AndroidAppItem[] = [
   },
   {
     id: 'dev.droidpod.recovery',
-    displayName: 'Recovery ZIP',
+    displayName: 'Recovery',
     packageName: 'dev.droidpod.recovery',
-    apkPath: '/system/priv-app/RecoveryFlasher/RecoveryFlasher.apk',
+    apkPath: '/system/priv-app/RecoveryManager/RecoveryManager.apk',
     accentColor: '#D97706',
     systemApp: true,
     windowType: 'recovery',
   },
   {
     id: 'dev.droidpod.apkinstaller',
-    displayName: 'APK Installer',
+    displayName: 'Install APK',
     packageName: 'dev.droidpod.apkinstaller',
     apkPath: '/system/priv-app/PackageInstaller/PackageInstaller.apk',
     accentColor: '#7C3AED',
@@ -75,22 +77,22 @@ const INITIAL_APPS: AndroidAppItem[] = [
 
 const INITIAL_PROPS: BuildPropItem[] = [
   { key: 'ro.build.version.release', value: '14' },
-  { key: 'ro.product.model', value: 'Twoyi-iOS Container' },
+  { key: 'ro.product.model', value: 'DroidPod-ARM64' },
+  { key: 'ro.product.manufacturer', value: 'TrebleDroid' },
   { key: 'ro.sf.lcd_density', value: '420' },
-  { key: 'ro.debuggable', value: '1' },
 ];
 
 const NAV_ITEMS: { id: StudioTab; label: string; breadcrumb: string; icon: typeof Rocket }[] = [
   {
     id: 'pipeline',
-    label: 'IPA Pipeline',
-    breadcrumb: 'GitHub Actions & X-Loader',
+    label: 'AOT & IPA Pipeline',
+    breadcrumb: 'MoltenVK, ARM64 ROMs & CI',
     icon: Rocket,
   },
   {
     id: 'launcher',
-    label: 'Twoyi & Recovery',
-    breadcrumb: 'Launcher GUI, Flash ZIP & Props',
+    label: 'Player & Recovery',
+    breadcrumb: 'Twoyi Viewport, KernelSU & Files',
     icon: TabletSmartphone,
   },
   {
@@ -108,7 +110,7 @@ const NAV_ITEMS: { id: StudioTab; label: string; breadcrumb: string; icon: typeo
   {
     id: 'source',
     label: 'iOS Source Tree',
-    breadcrumb: 'XcodeGen & Swift/C',
+    breadcrumb: 'XcodeGen, MoltenVK & Swift/C',
     icon: Code2,
   },
 ];
@@ -127,6 +129,8 @@ export default function App() {
   const [apps, setApps] = useState<AndroidAppItem[]>(INITIAL_APPS);
   const [buildProps, setBuildProps] = useState<BuildPropItem[]>(INITIAL_PROPS);
   const [flashedZips, setFlashedZips] = useState<FlashedZipRecord[]>([]);
+  const [snapshots, setSnapshots] = useState<(OverlaySnapshotRecord & { savedDeltas: OverlayDelta[] })[]>([]);
+  const [sharedFiles, setSharedFiles] = useState<SharedFileEntry[]>([]);
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -198,7 +202,7 @@ export default function App() {
           </div>
           <p className="font-mono text-[11px] text-slate-400 truncate">{config.bundleId}</p>
           <p className="text-[11px] text-slate-500">
-            iOS {config.minIOSVersion}+ · EROFS + OverlayFS
+            iOS {config.minIOSVersion}+ · MoltenVK · ARM64 AOT
           </p>
         </div>
       </aside>
@@ -272,8 +276,46 @@ export default function App() {
               onSetBuildProps={setBuildProps}
               flashedZips={flashedZips}
               onAddFlashedZip={(rec) => setFlashedZips((prev) => [rec, ...prev])}
+              onToggleFlashedZip={(id) =>
+                setFlashedZips((prev) =>
+                  prev.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m))
+                )
+              }
               onRemoveFlashedZip={(id) =>
                 setFlashedZips((prev) => prev.filter((item) => item.id !== id))
+              }
+              snapshots={snapshots}
+              onCreateSnapshot={(label) =>
+                setSnapshots((prev) => [
+                  {
+                    id: `snap-${Date.now()}`,
+                    label,
+                    fileCount: deltas.length,
+                    createdAt: new Date().toLocaleTimeString(),
+                    savedDeltas: [...deltas],
+                  },
+                  ...prev,
+                ])
+              }
+              onRestoreSnapshot={(id) => {
+                const match = snapshots.find((s) => s.id === id);
+                if (match) {
+                  setMountMode('mounted_rw');
+                  setDeltas([...match.savedDeltas]);
+                }
+              }}
+              onDeleteSnapshot={(id) =>
+                setSnapshots((prev) => prev.filter((s) => s.id !== id))
+              }
+              sharedFiles={sharedFiles}
+              onAddSharedFile={(item) => setSharedFiles((prev) => [item, ...prev])}
+              onQueueSharedAot={(id) =>
+                setSharedFiles((prev) =>
+                  prev.map((item) => (item.id === id ? { ...item, queuedForAot: true } : item))
+                )
+              }
+              onRemoveSharedFile={(id) =>
+                setSharedFiles((prev) => prev.filter((item) => item.id !== id))
               }
             />
           )}

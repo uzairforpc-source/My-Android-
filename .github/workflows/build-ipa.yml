@@ -27,6 +27,49 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Run Clean-Room ARM64 AOT Manifest Scanner
+        run: |
+          if [ -f scripts/aot_pack.py ]; then
+            python3 scripts/aot_pack.py
+          fi
+
+      - name: Fetch Official MoltenVK Static XCFramework (Optional Auto-Link)
+        run: |
+          mkdir -p ios/Vendor/include
+          if curl -fSL --retry 2 --max-time 120 "https://github.com/KhronosGroup/MoltenVK/releases/latest/download/MoltenVK-ios.tar" -o /tmp/MoltenVK-ios.tar; then
+            mkdir -p /tmp/mvk
+            tar -xf /tmp/MoltenVK-ios.tar -C /tmp/mvk
+            MVK_XCF=$(find /tmp/mvk -maxdepth 6 -name "MoltenVK.xcframework" -path "*static*" | head -n 1 || true)
+            if [ -z "$MVK_XCF" ]; then
+              MVK_XCF=$(find /tmp/mvk -maxdepth 6 -name "MoltenVK.xcframework" | head -n 1 || true)
+            fi
+            MVK_INC=$(find /tmp/mvk -maxdepth 5 -type d -name "vulkan" | head -n 1 || true)
+            if [ -n "$MVK_XCF" ] && [ -n "$MVK_INC" ]; then
+              cp -R "$MVK_XCF" ios/Vendor/MoltenVK.xcframework
+              cp -R "$MVK_INC" ios/Vendor/include/vulkan
+              python3 - << 'PY'
+          import pathlib
+          p = pathlib.Path("ios/project.yml")
+          txt = p.read_text()
+          if "MoltenVK.xcframework" not in txt:
+              txt = txt.replace(
+                  'CLANG_CXX_LANGUAGE_STANDARD: c++17',
+                  'CLANG_CXX_LANGUAGE_STANDARD: c++17\n        HEADER_SEARCH_PATHS:\n          - "$(inherited)"\n          - "$(SRCROOT)/Vendor/include"\n        OTHER_CPLUSPLUSFLAGS:\n          - "$(inherited)"\n          - "-DDROIDPOD_USE_MOLTENVK=1"'
+              )
+              txt = txt.replace(
+                  '- sdk: UniformTypeIdentifiers.framework',
+                  '- sdk: UniformTypeIdentifiers.framework\n      - framework: Vendor/MoltenVK.xcframework\n        embed: false'
+              )
+              p.write_text(txt)
+              print("Injected MoltenVK.xcframework into ios/project.yml")
+          PY
+            else
+              echo "MoltenVK layout unexpected; falling back to direct Apple Metal backend."
+            fi
+          else
+            echo "MoltenVK download skipped; building with direct Apple Metal 60/120Hz backend."
+          fi
+
       - name: Prepare iOS App Icon Assets
         run: |
           ICON_SRC="src/assets/images/droidpod_app_icon_1798142165982.jpg"

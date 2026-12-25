@@ -4,14 +4,23 @@ import SwiftUI
 struct DroidPodApp: App {
     @StateObject private var overlayFS: OverlayFSManager
     @StateObject private var recoveryFlasher: RecoveryZipFlasher
+    @StateObject private var sharedFiles: SharedFilesManager
     @StateObject private var vmHost: AndroidVMHost
 
     init() {
         let fs = OverlayFSManager()
         let flasher = RecoveryZipFlasher()
+        let shared = SharedFilesManager()
         _overlayFS = StateObject(wrappedValue: fs)
         _recoveryFlasher = StateObject(wrappedValue: flasher)
-        _vmHost = StateObject(wrappedValue: AndroidVMHost(overlayFS: fs, recoveryFlasher: flasher))
+        _sharedFiles = StateObject(wrappedValue: shared)
+        _vmHost = StateObject(
+            wrappedValue: AndroidVMHost(
+                overlayFS: fs,
+                recoveryFlasher: flasher,
+                sharedFiles: shared
+            )
+        )
         WebClipServer.shared.startIfNeeded()
     }
 
@@ -24,7 +33,8 @@ struct DroidPodApp: App {
                     ContainerDashboardView(
                         vmHost: vmHost,
                         overlayFS: overlayFS,
-                        recoveryFlasher: recoveryFlasher
+                        recoveryFlasher: recoveryFlasher,
+                        sharedFiles: sharedFiles
                     )
                 }
             }

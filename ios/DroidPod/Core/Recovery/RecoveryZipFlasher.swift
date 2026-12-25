@@ -3,27 +3,68 @@ import Combine
 
 struct FlashedModule: Identifiable, Codable, Hashable {
     enum ModuleKind: String, Codable {
+        case kernelsu = "KernelSU Module"
         case magisk = "Magisk Module"
         case gapps = "GApps / System Addon"
         case overlay = "System Overlay ZIP"
     }
 
     let id: UUID
+    let moduleId: String
     let name: String
     let version: String
     let author: String
+    let descriptionText: String
     let kind: ModuleKind
     let extractedPaths: [String]
+    let hasPostFsData: Bool
+    let hasServiceScript: Bool
+    let postFsDataPreview: String?
+    let serviceScriptPreview: String?
     let installedAt: Date
     var enabled: Bool
+}
+
+struct OverlaySnapshot: Identifiable, Codable, Hashable {
+    let id: UUID
+    let label: String
+    let fileCount: Int
+    let createdAt: Date
+    let folderName: String
 }
 
 final class RecoveryZipFlasher: ObservableObject {
     @Published var isFlashing = false
     @Published var flashLogs: [String] = []
     @Published var flashedModules: [FlashedModule] = []
+    @Published var snapshots: [OverlaySnapshot] = []
+    @Published var safeModeTriggered = false
+    @Published var failedBootCount = 0
 
     private let fm = FileManager.default
+    private let failedBootKey = "dev.droidpod.failedBootCount"
+
+    init() {
+        failedBootCount = UserDefaults.standard.integer(forKey: failedBootKey)
+        safeModeTriggered = failedBootCount >= 3
+    }
+
+    func recordBootAttempt() {
+        failedBootCount += 1
+        UserDefaults.standard.set(failedBootCount, forKey: failedBootKey)
+        safeModeTriggered = failedBootCount >= 3
+    }
+
+    func markBootSucceeded() {
+        failedBootCount = 0
+        UserDefaults.standard.set(0, forKey: failedBootKey)
+        safeModeTriggered = false
+    }
+
+    func loadState(overlayFS: OverlayFSManager) {
+        loadModules(overlayFS: overlayFS)
+        loadSnapshots(overlayFS: overlayFS)
+    }
 
     func loadModules(overlayFS: OverlayFSManager) {
         let manifestURL = overlayFS.recoveryDir.appendingPathComponent("modules.json")
@@ -35,11 +76,21 @@ final class RecoveryZipFlasher: ObservableObject {
         flashedModules = decoded
     }
 
+    func loadSnapshots(overlayFS: OverlayFSManager) {
+        let snapURL = overlayFS.recoveryDir.appendingPathComponent("snapshots.json")
+        guard let data = try? Data(contentsOf: snapURL),
+              let decoded = try? JSONDecoder().decode([OverlaySnapshot].self, from: data) else {
+            snapshots = []
+            return
+        }
+        snapshots = decoded
+    }
+
     @MainActor
     func flashZip(from pickedURL: URL, overlayFS: OverlayFSManager) async -> Bool {
         isFlashing = true
         flashLogs = [
-            "DroidPod Recovery v1.1 (OverlayFS Engine)",
+            "DroidPod TWRP Recovery v1.2 (OverlayFS + KernelSU/Magisk Engine)",
             "Opening package: \(pickedURL.lastPathComponent)"
         ]
 
@@ -80,24 +131,30 @@ final class RecoveryZipFlasher: ObservableObject {
                 entryNames.append((i, name))
             }
 
-            // Detect Magisk module.prop or updater-script
+            var moduleId = pickedURL.deletingPathExtension().lastPathComponent
+                .lowercased()
+                .replacingOccurrences(of: " ", with: "_")
             var moduleName = pickedURL.deletingPathExtension().lastPathComponent
             var moduleVersion = "1.0"
-            var moduleAuthor = "Unknown"
+            var moduleAuthor = "Community"
+            var moduleDesc = "Staged in OverlayFS upper layer."
             var kind: FlashedModule.ModuleKind = .overlay
 
             if let propEntry = entryNames.first(where: { $0.name == "module.prop" }) {
-                kind = .magisk
                 var entryCopy = entries[propEntry.index]
                 let sz = Int(entryCopy.uncompressed_size)
                 var buf = [UInt8](repeating: 0, count: max(sz, 1))
                 let read = zip_extract_entry_to_memory(tempZipURL.path, &entryCopy, &buf, buf.count)
                 if read > 0, let propText = String(bytes: buf.prefix(Int(read)), encoding: .utf8) {
                     let parsed = parseModuleProp(propText)
+                    moduleId = parsed["id"] ?? moduleId
                     moduleName = parsed["name"] ?? moduleName
                     moduleVersion = parsed["version"] ?? moduleVersion
                     moduleAuthor = parsed["author"] ?? moduleAuthor
-                    appendLog("- Detected Magisk Module: \(moduleName) (\(moduleVersion))")
+                    moduleDesc = parsed["description"] ?? moduleDesc
+                    let lowerAll = (propText + pickedURL.lastPathComponent).lowercased()
+                    kind = (lowerAll.contains("kernelsu") || lowerAll.contains("ksu")) ? .kernelsu : .magisk
+                    appendLog("- Detected \(kind.rawValue): \(moduleName) (\(moduleVersion))")
                 }
             } else if entryNames.contains(where: {
                 $0.name.lowercased().contains("gapps") ||
@@ -108,6 +165,31 @@ final class RecoveryZipFlasher: ObservableObject {
             }) {
                 kind = .gapps
                 appendLog("- Detected GApps / System Addon payload")
+            }
+
+            var postFsPreview: String?
+            var servicePreview: String?
+
+            if let postEntry = entryNames.first(where: { $0.name == "post-fs-data.sh" }) {
+                var copy = entries[postEntry.index]
+                let sz = min(Int(copy.uncompressed_size), 4096)
+                var buf = [UInt8](repeating: 0, count: max(sz, 1))
+                let read = zip_extract_entry_to_memory(tempZipURL.path, &copy, &buf, buf.count)
+                if read > 0 {
+                    postFsPreview = String(bytes: buf.prefix(Int(read)), encoding: .utf8)
+                    appendLog("- Indexed post-fs-data.sh hook")
+                }
+            }
+
+            if let svcEntry = entryNames.first(where: { $0.name == "service.sh" }) {
+                var copy = entries[svcEntry.index]
+                let sz = min(Int(copy.uncompressed_size), 4096)
+                var buf = [UInt8](repeating: 0, count: max(sz, 1))
+                let read = zip_extract_entry_to_memory(tempZipURL.path, &copy, &buf, buf.count)
+                if read > 0 {
+                    servicePreview = String(bytes: buf.prefix(Int(read)), encoding: .utf8)
+                    appendLog("- Indexed service.sh hook")
+                }
             }
 
             if let scriptEntry = entryNames.first(where: { $0.name == "META-INF/com/google/android/updater-script" }) {
@@ -149,11 +231,17 @@ final class RecoveryZipFlasher: ObservableObject {
 
             let record = FlashedModule(
                 id: UUID(),
+                moduleId: moduleId,
                 name: moduleName,
                 version: moduleVersion,
                 author: moduleAuthor,
+                descriptionText: moduleDesc,
                 kind: kind,
                 extractedPaths: extractedPaths,
+                hasPostFsData: postFsPreview != nil,
+                hasServiceScript: servicePreview != nil,
+                postFsDataPreview: postFsPreview,
+                serviceScriptPreview: servicePreview,
                 installedAt: Date(),
                 enabled: true
             )
@@ -167,6 +255,37 @@ final class RecoveryZipFlasher: ObservableObject {
         }
     }
 
+    func toggleModule(_ module: FlashedModule, overlayFS: OverlayFSManager) {
+        guard let idx = flashedModules.firstIndex(where: { $0.id == module.id }) else { return }
+        flashedModules[idx].enabled.toggle()
+        let isEnabled = flashedModules[idx].enabled
+
+        // Mirror KernelSU/Magisk disable flag inside OverlayFS
+        let markerRel = "data/adb/modules/\(module.moduleId)/disable"
+        overlayFS.remountReadWrite()
+        if isEnabled {
+            try? fm.removeItem(at: overlayFS.upperDir.appendingPathComponent(markerRel))
+            appendLog("- Enabled module \(module.name)")
+        } else {
+            try? overlayFS.writeSystemFile(relativePath: markerRel, content: "disabled\n")
+            appendLog("- Disabled module \(module.name) (created disable marker)")
+        }
+        saveModules(overlayFS: overlayFS)
+        overlayFS.refreshDeltas()
+    }
+
+    func disableAllModulesSafeMode(overlayFS: OverlayFSManager) {
+        overlayFS.remountReadWrite()
+        for idx in flashedModules.indices {
+            flashedModules[idx].enabled = false
+            let markerRel = "data/adb/modules/\(flashedModules[idx].moduleId)/disable"
+            try? overlayFS.writeSystemFile(relativePath: markerRel, content: "safemode\n")
+        }
+        saveModules(overlayFS: overlayFS)
+        markBootSucceeded()
+        appendLog("- Safe Mode: disabled all modules cleanly")
+    }
+
     func removeModule(_ module: FlashedModule, overlayFS: OverlayFSManager) {
         overlayFS.remountReadWrite()
         for vfsPath in module.extractedPaths {
@@ -174,10 +293,71 @@ final class RecoveryZipFlasher: ObservableObject {
             let target = overlayFS.upperDir.appendingPathComponent(rel)
             try? fm.removeItem(at: target)
         }
+        let modDir = overlayFS.upperDir.appendingPathComponent("data/adb/modules/\(module.moduleId)")
+        try? fm.removeItem(at: modDir)
         flashedModules.removeAll { $0.id == module.id }
         saveModules(overlayFS: overlayFS)
         overlayFS.refreshDeltas()
         appendLog("- Uninstalled module \(module.name)")
+    }
+
+    // MARK: - OverlayFS Snapshot Backup & Restore
+
+    func createSnapshot(label: String, overlayFS: OverlayFSManager) {
+        let folderName = "snap_\(Int(Date().timeIntervalSince1970))"
+        let snapsRoot = overlayFS.recoveryDir.appendingPathComponent("Snapshots", isDirectory: true)
+        let dest = snapsRoot.appendingPathComponent(folderName, isDirectory: true)
+        do {
+            try fm.createDirectory(at: snapsRoot, withIntermediateDirectories: true)
+            if fm.fileExists(atPath: overlayFS.upperDir.path) {
+                try fm.copyItem(at: overlayFS.upperDir, to: dest)
+            } else {
+                try fm.createDirectory(at: dest, withIntermediateDirectories: true)
+            }
+            let record = OverlaySnapshot(
+                id: UUID(),
+                label: label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Checkpoint" : label,
+                fileCount: overlayFS.deltas.count,
+                createdAt: Date(),
+                folderName: folderName
+            )
+            snapshots.insert(record, at: 0)
+            saveSnapshots(overlayFS: overlayFS)
+            appendLog("- Created snapshot: \(record.label) (\(record.fileCount) overlay files)")
+        } catch {
+            appendLog("! Snapshot failed: \(error.localizedDescription)")
+        }
+    }
+
+    func restoreSnapshot(_ snapshot: OverlaySnapshot, overlayFS: OverlayFSManager) {
+        let src = overlayFS.recoveryDir
+            .appendingPathComponent("Snapshots", isDirectory: true)
+            .appendingPathComponent(snapshot.folderName, isDirectory: true)
+        guard fm.fileExists(atPath: src.path) else {
+            appendLog("! Snapshot missing on disk.")
+            return
+        }
+        do {
+            if fm.fileExists(atPath: overlayFS.upperDir.path) {
+                try fm.removeItem(at: overlayFS.upperDir)
+            }
+            try fm.copyItem(at: src, to: overlayFS.upperDir)
+            overlayFS.remountReadWrite()
+            overlayFS.refreshDeltas()
+            appendLog("- Restored snapshot: \(snapshot.label)")
+        } catch {
+            appendLog("! Restore failed: \(error.localizedDescription)")
+        }
+    }
+
+    func deleteSnapshot(_ snapshot: OverlaySnapshot, overlayFS: OverlayFSManager) {
+        let src = overlayFS.recoveryDir
+            .appendingPathComponent("Snapshots", isDirectory: true)
+            .appendingPathComponent(snapshot.folderName, isDirectory: true)
+        try? fm.removeItem(at: src)
+        snapshots.removeAll { $0.id == snapshot.id }
+        saveSnapshots(overlayFS: overlayFS)
+        appendLog("- Deleted snapshot: \(snapshot.label)")
     }
 
     private func mapZipEntryToAndroidPath(_ zipName: String) -> String? {
@@ -188,7 +368,6 @@ final class RecoveryZipFlasher: ObservableObject {
             return zipName
         }
         if zipName.hasPrefix("Core/") || zipName.hasPrefix("GApps/") || zipName.hasPrefix("Optional/") {
-            // Standard OpenGApps/NikGApps nested layout: Core/<pkg>/nodpi/... -> system/...
             if let range = zipName.range(of: "/system/") {
                 return String(zipName[range.upperBound...]).isEmpty ? nil : "system/" + String(zipName[range.upperBound...])
             }
@@ -241,6 +420,13 @@ final class RecoveryZipFlasher: ObservableObject {
         let manifestURL = overlayFS.recoveryDir.appendingPathComponent("modules.json")
         if let data = try? JSONEncoder().encode(flashedModules) {
             try? data.write(to: manifestURL, options: .atomic)
+        }
+    }
+
+    private func saveSnapshots(overlayFS: OverlayFSManager) {
+        let snapURL = overlayFS.recoveryDir.appendingPathComponent("snapshots.json")
+        if let data = try? JSONEncoder().encode(snapshots) {
+            try? data.write(to: snapURL, options: .atomic)
         }
     }
 

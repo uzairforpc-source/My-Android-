@@ -47,8 +47,14 @@ enum ContainerLifecycleState: String {
     case running = "Running"
 }
 
+enum ActiveContainerMode: String {
+    case livePlayer = "Live Android"
+    case recoveryManager = "Recovery Manager"
+}
+
 final class AndroidVMHost: ObservableObject {
     @Published var lifecycle: ContainerLifecycleState = .awaitingImage
+    @Published var containerMode: ActiveContainerMode = .livePlayer
     @Published var erofsMetadata: ErofsMetadata?
     @Published var installedApps: [AndroidAppEntry] = []
     @Published var detectedLauncherName: String = "System Launcher"
@@ -56,18 +62,84 @@ final class AndroidVMHost: ObservableObject {
     @Published var activeApp: AndroidAppEntry?
     @Published var recentApps: [AndroidAppEntry] = []
     @Published var showRecents: Bool = false
-    @Published var showAppDrawer: Bool = false
+    @Published var showControlSheet: Bool = false
+    @Published var showSharedFiles: Bool = false
     @Published var setupError: String?
     @Published var importProgressMessage: String = ""
-    @Published var attachedKernelPath: String?
+
+    // Graphics & Clean-Room ARM64 AOT Telemetry (real runtime readings only)
+    @Published var targetRefreshHz: Int = 60
+    @Published var supports120Hz: Bool = false
+    @Published var measuredFps: Double = 0
+    @Published var gfxDeviceName: String = "Initializing Metal..."
+    @Published var gfxApiVersion: String = "MoltenVK / Metal"
+    @Published var jitAvailable: Bool = false
+    @Published var aotBundleLoaded: Bool = false
+    @Published var aotManifestCount: Int = 0
+    @Published var activeExecutionLabel: String = "ARM64 AOT Ready"
 
     let overlayFS: OverlayFSManager
     let recoveryFlasher: RecoveryZipFlasher
+    let sharedFiles: SharedFilesManager
 
-    init(overlayFS: OverlayFSManager, recoveryFlasher: RecoveryZipFlasher) {
+    init(
+        overlayFS: OverlayFSManager,
+        recoveryFlasher: RecoveryZipFlasher,
+        sharedFiles: SharedFilesManager
+    ) {
         self.overlayFS = overlayFS
         self.recoveryFlasher = recoveryFlasher
+        self.sharedFiles = sharedFiles
+        configureRuntimeShim()
         checkExistingImage()
+    }
+
+    private func configureRuntimeShim() {
+        let fwDir = Bundle.main.privateFrameworksURL?.path ?? ""
+        dp_runtime_configure_paths(fwDir, sharedFiles.sharedFolderURL.path, overlayFS.upperDir.path)
+
+        // Probe optional clean-room signed AOT frameworks bundled inside IPA
+        if let fwURL = Bundle.main.privateFrameworksURL,
+           let items = try? FileManager.default.contentsOfDirectory(at: fwURL, includingPropertiesForKeys: nil) {
+            for item in items where item.lastPathComponent.hasPrefix("DroidPodAOT_") {
+                let dylib = item.appendingPathComponent(item.deletingPathExtension().lastPathComponent).path
+                _ = dp_runtime_probe_aot_dylib(dylib)
+            }
+        }
+
+        if let manifestURL = Bundle.main.url(forResource: "aot_manifest", withExtension: "json"),
+           let data = try? Data(contentsOf: manifestURL),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let apks = json["apks"] as? [[String: Any]] {
+            aotManifestCount = apks.count
+        }
+
+        refreshRuntimeStatus()
+    }
+
+    func refreshRuntimeStatus() {
+        var st = dp_runtime_status_t()
+        dp_runtime_get_status(&st)
+        jitAvailable = st.jit_available
+        aotBundleLoaded = st.aot_bundle_loaded
+        if st.aot_bundle_loaded {
+            activeExecutionLabel = "ARM64 AOT Native"
+        } else if st.jit_available {
+            activeExecutionLabel = "ARM64 TCG (JIT Active)"
+        } else {
+            activeExecutionLabel = "ARM64 No-JIT (CI AOT / TCI Fallback)"
+        }
+    }
+
+    func updateGraphicsTelemetry(fps: Double, deviceName: String, apiVersion: String, supports120Hz: Bool) {
+        self.measuredFps = fps
+        self.gfxDeviceName = deviceName
+        self.gfxApiVersion = apiVersion
+        self.supports120Hz = supports120Hz
+    }
+
+    func pushGuestTouch(phase: Int32, normX: CGFloat, normY: CGFloat) {
+        dp_runtime_push_touch(phase, Float(normX), Float(normY))
     }
 
     func checkExistingImage() {
@@ -76,8 +148,14 @@ final class AndroidVMHost: ObservableObject {
            let meta = inspectErofs(at: targetURL) {
             self.erofsMetadata = meta
             self.overlayFS.mountReadOnly()
-            self.recoveryFlasher.loadModules(overlayFS: overlayFS)
+            self.recoveryFlasher.loadState(overlayFS: overlayFS)
             self.refreshSystemDiscovery()
+            if self.recoveryFlasher.safeModeTriggered {
+                self.containerMode = .recoveryManager
+            } else {
+                self.containerMode = .livePlayer
+                self.recoveryFlasher.markBootSucceeded()
+            }
             self.lifecycle = .running
             return
         }
@@ -97,6 +175,7 @@ final class AndroidVMHost: ObservableObject {
 
         do {
             try overlayFS.prepareDirectories()
+            sharedFiles.ensureFolders()
             let destURL = overlayFS.systemErofsURL
 
             importProgressMessage = "Verifying EROFS superblock (0xE0F5E1E2)..."
@@ -112,11 +191,13 @@ final class AndroidVMHost: ObservableObject {
             }
             try FileManager.default.copyItem(at: pickedURL, to: destURL)
 
-            importProgressMessage = "Scanning /system EROFS for Launcher & APKs..."
+            importProgressMessage = "Binding Shared iOS Files & scanning Launcher APK..."
             overlayFS.mountReadOnly()
             erofsMetadata = preflightMeta
-            recoveryFlasher.loadModules(overlayFS: overlayFS)
+            recoveryFlasher.loadState(overlayFS: overlayFS)
+            configureRuntimeShim()
             refreshSystemDiscovery()
+            containerMode = .livePlayer
             lifecycle = .running
             importProgressMessage = ""
         } catch {
@@ -136,7 +217,6 @@ final class AndroidVMHost: ObservableObject {
             discovered.append(app)
         }
 
-        // 1. Scan real EROFS + OverlayFS /system APK folders
         let scanRoots = [
             "/system/priv-app",
             "/system/app",
@@ -181,13 +261,8 @@ final class AndroidVMHost: ObservableObject {
             }
         }
 
-        if let launcher = foundLauncherTitle {
-            detectedLauncherName = prettifyAppName(launcher)
-        } else {
-            detectedLauncherName = "Twoyi Launcher"
-        }
+        detectedLauncherName = foundLauncherTitle.map(prettifyAppName) ?? "Trebuchet / System Launcher"
 
-        // 2. Scan user-installed APKs in /data/app
         if let userFolders = try? FileManager.default.contentsOfDirectory(
             at: overlayFS.dataAppDir,
             includingPropertiesForKeys: [.isDirectoryKey]
@@ -214,7 +289,6 @@ final class AndroidVMHost: ObservableObject {
             }
         }
 
-        // 3. Ensure core interactive Twoyi container tools are always available
         let coreApps: [AndroidAppEntry] = [
             AndroidAppEntry(
                 id: "com.android.settings",
@@ -248,9 +322,9 @@ final class AndroidVMHost: ObservableObject {
             ),
             AndroidAppEntry(
                 id: "dev.droidpod.recovery",
-                displayName: "Recovery ZIP",
+                displayName: "Recovery",
                 packageName: "dev.droidpod.recovery",
-                apkPath: "/system/priv-app/RecoveryFlasher/RecoveryFlasher.apk",
+                apkPath: "/system/priv-app/RecoveryManager/RecoveryManager.apk",
                 accentHex: "#D97706",
                 isSystemApp: true,
                 isLauncher: false,
@@ -258,7 +332,7 @@ final class AndroidVMHost: ObservableObject {
             ),
             AndroidAppEntry(
                 id: "dev.droidpod.apkinstaller",
-                displayName: "APK Installer",
+                displayName: "Install APK",
                 packageName: "dev.droidpod.apkinstaller",
                 apkPath: "/system/priv-app/PackageInstaller/PackageInstaller.apk",
                 accentHex: "#7C3AED",
@@ -280,7 +354,7 @@ final class AndroidVMHost: ObservableObject {
 
         for tool in coreApps {
             if !discovered.contains(where: { $0.windowKind == tool.windowKind }) {
-                discovered.insert(tool, at: min(discovered.count, 0))
+                discovered.insert(tool, at: 0)
             }
         }
 
@@ -332,7 +406,7 @@ final class AndroidVMHost: ObservableObject {
             try metaData.write(to: targetDir.appendingPathComponent("meta.json"))
 
             refreshSystemDiscovery()
-            return "Installed \(baseName) (\(sanitizedPkg))"
+            return "Staged \(baseName) (\(sanitizedPkg))"
         } catch {
             return "APK install failed: \(error.localizedDescription)"
         }
@@ -372,14 +446,19 @@ final class AndroidVMHost: ObservableObject {
         buildProps.first(where: { $0.key == key })?.value ?? fallback
     }
 
-    // MARK: - Container Navigation (Back / Home / Recents)
+    // MARK: - Navigation & Mode Switching
 
     func openApp(_ app: AndroidAppEntry) {
         if lifecycle != .running {
             lifecycle = .running
         }
+        if app.windowKind == .recovery {
+            containerMode = .recoveryManager
+            showControlSheet = false
+            return
+        }
+        containerMode = .livePlayer
         activeApp = app
-        showAppDrawer = false
         showRecents = false
         recentApps.removeAll { $0.id == app.id }
         recentApps.insert(app, at: 0)
@@ -404,35 +483,38 @@ final class AndroidVMHost: ObservableObject {
     }
 
     func navigateBack() {
-        if showRecents {
+        if containerMode == .recoveryManager {
+            containerMode = .livePlayer
+        } else if showRecents {
             showRecents = false
         } else if activeApp != nil {
             activeApp = nil
-        } else if showAppDrawer {
-            showAppDrawer = false
         }
     }
 
     func navigateHome() {
+        containerMode = .livePlayer
         showRecents = false
-        showAppDrawer = false
         activeApp = nil
     }
 
     func toggleRecents() {
+        containerMode = .livePlayer
         showRecents.toggle()
-        showAppDrawer = false
     }
 
-    func bootContainer() {
+    func bootContainer(into mode: ActiveContainerMode = .livePlayer) {
         guard erofsMetadata != nil else { return }
         if overlayFS.mountState == .unmounted {
             overlayFS.mountReadOnly()
         }
         lifecycle = .booting
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 350_000_000)
+            try? await Task.sleep(nanoseconds: 250_000_000)
             self.refreshSystemDiscovery()
+            self.refreshRuntimeStatus()
+            self.containerMode = mode
+            self.activeApp = nil
             self.lifecycle = .running
         }
     }
@@ -440,7 +522,7 @@ final class AndroidVMHost: ObservableObject {
     func stopContainer() {
         activeApp = nil
         showRecents = false
-        showAppDrawer = false
+        showControlSheet = false
         lifecycle = .stopped
     }
 
@@ -485,14 +567,14 @@ final class AndroidVMHost: ObservableObject {
         if appName.contains("settings") { return .settings }
         if appName.contains("files") || appName.contains("documents") { return .fileManager }
         if appName.contains("terminal") || appName.contains("shell") { return .terminal }
-        if appName.contains("launcher") || appName.contains("twoyi") { return .launcherInfo }
+        if appName.contains("launcher") || appName.contains("twoyi") || appName.contains("trebuchet") { return .launcherInfo }
         return .genericApk
     }
 
     private func inferPackageName(from name: String) -> String {
         let lower = name.lowercased()
         if lower.contains("settings") { return "com.android.settings" }
-        if lower.contains("launcher3") { return "com.android.launcher3" }
+        if lower.contains("launcher3") || lower.contains("trebuchet") { return "com.android.launcher3" }
         if lower.contains("twoyi") { return "io.twoyi.launcher" }
         if lower.contains("vending") || lower.contains("phonesky") { return "com.android.vending" }
         if lower.contains("gms") { return "com.google.android.gms" }
@@ -514,8 +596,8 @@ final class AndroidVMHost: ObservableObject {
     private func defaultBuildPropTemplate() -> String {
         """
         ro.build.version.release=14
-        ro.product.model=Twoyi-iOS Container
-        ro.product.manufacturer=DroidPod
+        ro.product.model=DroidPod-ARM64
+        ro.product.manufacturer=TrebleDroid
         ro.sf.lcd_density=420
         ro.debuggable=1
         persist.sys.timezone=UTC

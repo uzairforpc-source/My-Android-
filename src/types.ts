@@ -40,11 +40,33 @@ export interface BuildPropItem {
 
 export interface FlashedZipRecord {
   id: string;
+  moduleId: string;
   name: string;
-  kind: 'Magisk Module' | 'GApps / System Addon' | 'System Overlay ZIP';
+  version: string;
+  author: string;
+  kind: 'KernelSU Module' | 'Magisk Module' | 'GApps / System Addon' | 'System Overlay ZIP';
   fileCount: number;
   extractedPaths: string[];
+  hasPostFsData?: boolean;
+  hasServiceScript?: boolean;
+  enabled: boolean;
   flashedAt: string;
+}
+
+export interface OverlaySnapshotRecord {
+  id: string;
+  label: string;
+  fileCount: number;
+  createdAt: string;
+}
+
+export interface SharedFileEntry {
+  id: string;
+  name: string;
+  kind: 'APK' | 'Recovery ZIP' | 'EROFS Image' | 'File';
+  sizeBytes: number;
+  addedAt: string;
+  queuedForAot?: boolean;
 }
 
 export interface AndroidAppItem {

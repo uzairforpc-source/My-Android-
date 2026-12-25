@@ -54,20 +54,20 @@ export function PipelineView({
 
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-              <span>Target: X-Loader Unsigned IPA</span>
+              <span>X-Loader Unsigned IPA</span>
               <span aria-hidden="true">·</span>
-              <span>iOS {config.minIOSVersion}+ arm64</span>
+              <span>MoltenVK 60/120 Hz</span>
               <span aria-hidden="true">·</span>
-              <span>First-Launch Files Import</span>
+              <span>ARM64 AOT (No JIT)</span>
             </div>
             <h2 className="text-xl font-semibold text-slate-100 tracking-tight">
-              {config.appName} Container & GitHub Actions IPA Pipeline
+              {config.appName} — Clean-Room ARM64 AOT &amp; MoltenVK Pipeline
             </h2>
             <p className="text-sm text-slate-300 max-w-2xl leading-relaxed">
-              Sideload the compiled unsigned IPA as-is via X-Loader, then select your{' '}
-              <span className="font-mono text-slate-100">system.erofs</span> image directly from the
-              iOS Files app on first launch. DroidPod verifies the superblock, mounts an OverlayFS
-              modification layer, and indexes your apps automatically.
+              Builds an unsigned ARM64 IPA linking Khronos <span className="font-mono text-slate-100">MoltenVK.xcframework</span>{' '}
+              for 60/120 Hz Vulkan-to-Metal rendering, boots directly into your custom{' '}
+              <span className="font-mono text-slate-100">system.erofs</span> Launcher, and includes a
+              TWRP + KernelSU/Magisk Recovery Manager plus a Shared iOS Files bridge.
             </p>
           </div>
         </div>
@@ -79,7 +79,7 @@ export function PipelineView({
             className="px-4 py-2.5 text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-2"
           >
             <Layers className="w-4 h-4 text-slate-300" />
-            Test system.erofs
+            Open Player &amp; Recovery
           </button>
           <button
             type="button"
@@ -92,6 +92,54 @@ export function PipelineView({
           </button>
         </div>
       </div>
+
+      {/* Recommended ARM64 EROFS ROMs */}
+      <section className="bg-[#111827] border border-slate-800 rounded-xl p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-semibold text-slate-100">
+              Recommended Custom ROMs (ARM64 · Vanilla · EROFS)
+            </h3>
+            <p className="text-xs text-slate-400 mt-1">
+              Use a stripped Vanilla ARM64 image first, then flash GApps, KernelSU, or Magisk
+              modules cleanly inside DroidPod Recovery.
+            </p>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-slate-800 text-slate-400">
+                <th className="py-2 pr-4 font-medium">Rank</th>
+                <th className="py-2 pr-4 font-medium">ROM</th>
+                <th className="py-2 pr-4 font-medium">Variant to Pick</th>
+                <th className="py-2 font-medium">Why It Fits Best</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/80 text-slate-300">
+              <tr>
+                <td className="py-3 pr-4 font-mono tabular-nums text-blue-400 font-semibold">01</td>
+                <td className="py-3 pr-4 font-medium text-slate-100">TrebleDroid / Phh-Treble AOSP 13 or 14</td>
+                <td className="py-3 pr-4 font-mono text-slate-200">arm64_bvN · erofs</td>
+                <td className="py-3 text-slate-400">Cleanest AOSP base, zero bloat, smallest footprint, fastest Binder startup.</td>
+              </tr>
+              <tr>
+                <td className="py-3 pr-4 font-mono tabular-nums text-blue-400 font-semibold">02</td>
+                <td className="py-3 pr-4 font-medium text-slate-100">AndyYan LineageOS 20 / 21 GSI</td>
+                <td className="py-3 pr-4 font-mono text-slate-200">arm64_bvN · Vanilla Light</td>
+                <td className="py-3 text-slate-400">Smooth Trebuchet Launcher, reliable container graphics and customization.</td>
+              </tr>
+              <tr>
+                <td className="py-3 pr-4 font-mono tabular-nums text-blue-400 font-semibold">03</td>
+                <td className="py-3 pr-4 font-medium text-slate-100">Waydroid LineageOS ARM64</td>
+                <td className="py-3 pr-4 font-mono text-slate-200">Vanilla ARM64 minimal</td>
+                <td className="py-3 text-slate-400">Pre-stripped for Linux/container environments without modem/telephony bloat.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <section className="lg:col-span-5 bg-[#111827] border border-slate-800 rounded-xl p-6 space-y-5">
@@ -165,16 +213,16 @@ export function PipelineView({
 
           <div className="pt-3 border-t border-slate-800 space-y-2 text-xs text-slate-400">
             <div className="flex items-center justify-between">
-              <span>First-Launch Importer</span>
-              <span className="font-mono text-slate-200">SwiftUI .fileImporter</span>
+              <span>Graphics Bridge</span>
+              <span className="font-mono text-slate-200">MoltenVK (VK_EXT_metal_surface)</span>
             </div>
             <div className="flex items-center justify-between">
-              <span>Container Storage Path</span>
-              <span className="font-mono text-slate-200">AppSupport/AndroidRoot/system.erofs</span>
+              <span>AOT Manifest Input</span>
+              <span className="font-mono text-slate-200">aot-input/ (arm64-v8a)</span>
             </div>
             <div className="flex items-center justify-between">
-              <span>OverlayFS Upper Layer</span>
-              <span className="font-mono text-slate-200">AppSupport/OverlayFS/upper</span>
+              <span>Shared iOS Files Path</span>
+              <span className="font-mono text-slate-200">Documents/Shared → /mnt/shared</span>
             </div>
           </div>
         </section>
@@ -183,11 +231,11 @@ export function PipelineView({
           <div className="space-y-4">
             <div>
               <h3 className="text-base font-semibold text-slate-100">
-                GitHub Actions Build & X-Loader Workflow
+                GitHub Actions CI AOT &amp; X-Loader Workflow
               </h3>
               <p className="text-xs text-slate-400 mt-1">
-                No Apple Developer certificate or local Mac required. GitHub compiles the unsigned
-                arm64 IPA automatically.
+                No Apple Developer certificate, jailbreak, or JIT required. Builds clean-room on{' '}
+                <span className="font-mono text-slate-200">macos-latest</span>.
               </p>
             </div>
 
@@ -198,11 +246,12 @@ export function PipelineView({
                 </span>
                 <div className="space-y-0.5">
                   <p className="text-sm font-medium text-slate-100">
-                    Sync to your GitHub repository
+                    Scan ARM64 APKs &amp; ELF64 libs at build time
                   </p>
                   <p className="text-xs text-slate-400">
-                    Use AI Studio&apos;s GitHub sync or download the customized repository ZIP and
-                    push it to your GitHub account.
+                    <span className="font-mono text-slate-200">scripts/aot_pack.py</span> verifies{' '}
+                    <span className="font-mono text-slate-200">arm64-v8a</span> binaries and generates{' '}
+                    <span className="font-mono text-slate-200">aot_manifest.json</span>.
                   </p>
                 </div>
               </div>
@@ -213,12 +262,11 @@ export function PipelineView({
                 </span>
                 <div className="space-y-0.5">
                   <p className="text-sm font-medium text-slate-100">
-                    Download the IPA artifact from GitHub Actions
+                    Fetch &amp; link Khronos MoltenVK.xcframework
                   </p>
                   <p className="text-xs text-slate-400">
-                    The workflow <span className="font-mono text-slate-200">build-ipa.yml</span>{' '}
-                    runs XcodeGen on <span className="font-mono text-slate-200">macos-latest</span>{' '}
-                    and outputs <span className="font-mono text-slate-200">DroidPod-unsigned.ipa</span>.
+                    Auto-downloads the static iOS slice with automatic direct Apple Metal 60/120 Hz
+                    fallback if offline.
                   </p>
                 </div>
               </div>
@@ -229,11 +277,10 @@ export function PipelineView({
                 </span>
                 <div className="space-y-0.5">
                   <p className="text-sm font-medium text-slate-100">
-                    Sideload directly via X-Loader
+                    Sideload DroidPod-unsigned.ipa via X-Loader
                   </p>
                   <p className="text-xs text-slate-400">
-                    Install the IPA as-is on your iPhone with X-Loader. No manual ZIP extraction or
-                    re-packaging needed.
+                    Install the unsigned artifact straight from GitHub Actions—no manual extraction.
                   </p>
                 </div>
               </div>
@@ -248,9 +295,8 @@ export function PipelineView({
                     First launch: select system.erofs from iOS Files
                   </p>
                   <p className="text-xs text-slate-400">
-                    Tap <span className="text-slate-200">Select system.erofs from Files</span>{' '}
-                    once. DroidPod verifies <span className="font-mono text-slate-200">0xE0F5E1E2</span>,
-                    stages the image, mounts OverlayFS, and opens the Android launcher.
+                    Opens straight into the 60/120 Hz Launcher with a floating edge handle for TWRP /
+                    KernelSU / Magisk Recovery and the Shared Files bridge.
                   </p>
                 </div>
               </div>
