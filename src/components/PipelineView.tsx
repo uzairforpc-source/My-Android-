@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Check, Copy, Download, FolderInput, Layers, Smartphone, Terminal } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, FolderInput, Layers, Smartphone, Terminal } from 'lucide-react';
 import type { BuildConfig } from '../types';
+import { VERIFIED_ROM_DOWNLOADS } from '../data/romDownloads';
 
 interface PipelineViewProps {
   config: BuildConfig;
@@ -93,52 +94,58 @@ export function PipelineView({
         </div>
       </div>
 
-      {/* Recommended ARM64 EROFS ROMs */}
+      {/* Verified One-Click ROM & Launcher Downloads */}
       <section className="bg-[#111827] border border-slate-800 rounded-xl p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-semibold text-slate-100">
-              Recommended Custom ROMs (ARM64 · Vanilla · EROFS)
+              One-Click ROM &amp; Launcher Downloads (iPhone 13 Pro Max Ready)
             </h3>
             <p className="text-xs text-slate-400 mt-1">
-              Use a stripped Vanilla ARM64 image first, then flash GApps, KernelSU, or Magisk
-              modules cleanly inside DroidPod Recovery.
+              You only need one System image (<span className="font-mono text-slate-200">system.img</span> or{' '}
+              <span className="font-mono text-slate-200">system.erofs</span>). Vendor, Boot, and Launcher APK
+              are optional. If a download ends in <span className="font-mono text-slate-200">.img.xz</span>,
+              unzip it once in Files first.
             </p>
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="border-b border-slate-800 text-slate-400">
-                <th className="py-2 pr-4 font-medium">Rank</th>
-                <th className="py-2 pr-4 font-medium">ROM</th>
-                <th className="py-2 pr-4 font-medium">Variant to Pick</th>
-                <th className="py-2 font-medium">Why It Fits Best</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/80 text-slate-300">
-              <tr>
-                <td className="py-3 pr-4 font-mono tabular-nums text-blue-400 font-semibold">01</td>
-                <td className="py-3 pr-4 font-medium text-slate-100">TrebleDroid / Phh-Treble AOSP 13 or 14</td>
-                <td className="py-3 pr-4 font-mono text-slate-200">arm64_bvN · erofs</td>
-                <td className="py-3 text-slate-400">Cleanest AOSP base, zero bloat, smallest footprint, fastest Binder startup.</td>
-              </tr>
-              <tr>
-                <td className="py-3 pr-4 font-mono tabular-nums text-blue-400 font-semibold">02</td>
-                <td className="py-3 pr-4 font-medium text-slate-100">AndyYan LineageOS 20 / 21 GSI</td>
-                <td className="py-3 pr-4 font-mono text-slate-200">arm64_bvN · Vanilla Light</td>
-                <td className="py-3 text-slate-400">Smooth Trebuchet Launcher, reliable container graphics and customization.</td>
-              </tr>
-              <tr>
-                <td className="py-3 pr-4 font-mono tabular-nums text-blue-400 font-semibold">03</td>
-                <td className="py-3 pr-4 font-medium text-slate-100">Waydroid LineageOS ARM64</td>
-                <td className="py-3 pr-4 font-mono text-slate-200">Vanilla ARM64 minimal</td>
-                <td className="py-3 text-slate-400">Pre-stripped for Linux/container environments without modem/telephony bloat.</td>
-              </tr>
-            </tbody>
-          </table>
+        <div className="divide-y divide-slate-800/80 border border-slate-800 rounded-xl overflow-hidden">
+          {VERIFIED_ROM_DOWNLOADS.map((item) => (
+            <div
+              key={item.id}
+              className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#0B0F17]/40 hover:bg-slate-800/30 transition-colors"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-sm font-medium text-slate-100">{item.title}</p>
+                <p className="text-xs text-slate-400">
+                  {item.subtitle}
+                  <span aria-hidden="true"> · </span>
+                  <span className="font-mono tabular-nums text-slate-300">{item.sizeLabel}</span>
+                </p>
+              </div>
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`px-3.5 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  item.kind === 'launcher'
+                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    : 'bg-blue-600 hover:bg-blue-500 text-white'
+                }`}
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                {item.actionLabel}
+              </a>
+            </div>
+          ))}
         </div>
+
+        <p className="text-[11px] text-slate-400 leading-relaxed">
+          Honest note: on a non-jailbroken iPhone 13 Pro Max without JIT, stock iOS blocks newly dropped
+          APKs from compiling into native code directly on the device. DroidPod inspects your real ROM/APK
+          files, stages them cleanly with no manual mounting, and renders its smooth 120 Hz ProMotion shell.
+        </p>
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
@@ -235,7 +242,7 @@ export function PipelineView({
               </h3>
               <p className="text-xs text-slate-400 mt-1">
                 No Apple Developer certificate, jailbreak, or JIT required. Builds clean-room on{' '}
-                <span className="font-mono text-slate-200">macos-latest</span>.
+                <span className="font-mono text-slate-200">macos-15-intel</span>.
               </p>
             </div>
 

@@ -57,26 +57,35 @@ final class AndroidVMHost: ObservableObject {
     @Published var containerMode: ActiveContainerMode = .livePlayer
     @Published var erofsMetadata: ErofsMetadata?
     @Published var installedApps: [AndroidAppEntry] = []
-    @Published var detectedLauncherName: String = "System Launcher"
+    @Published var detectedLauncherName: String = "Home Launcher"
     @Published var buildProps: [BuildPropEntry] = []
     @Published var activeApp: AndroidAppEntry?
     @Published var recentApps: [AndroidAppEntry] = []
     @Published var showRecents: Bool = false
     @Published var showControlSheet: Bool = false
     @Published var showSharedFiles: Bool = false
+    @Published var showRomDownloads: Bool = false
     @Published var setupError: String?
     @Published var importProgressMessage: String = ""
 
-    // Graphics & Clean-Room ARM64 AOT Telemetry (real runtime readings only)
-    @Published var targetRefreshHz: Int = 60
-    @Published var supports120Hz: Bool = false
+    // Guided Setup Slots (Zero-Jargon Twoyi-style flow)
+    @Published var systemSlot: RomSlotSelection?
+    @Published var vendorSlot: RomSlotSelection?
+    @Published var bootSlot: RomSlotSelection?
+    @Published var launcherSlot: RomSlotSelection?
+    @Published var slotError: String?
+    @Published var busySlot: RomSlotKind?
+
+    // Graphics & Clean-Room ARM64 AOT Telemetry (120 Hz ProMotion default on iPhone 13 Pro Max+)
+    @Published var targetRefreshHz: Int = UIScreen.main.maximumFramesPerSecond >= 120 ? 120 : 60
+    @Published var supports120Hz: Bool = UIScreen.main.maximumFramesPerSecond >= 120
     @Published var measuredFps: Double = 0
-    @Published var gfxDeviceName: String = "Initializing Metal..."
-    @Published var gfxApiVersion: String = "MoltenVK / Metal"
+    @Published var gfxDeviceName: String = "Apple GPU"
+    @Published var gfxApiVersion: String = "Metal / MoltenVK"
     @Published var jitAvailable: Bool = false
     @Published var aotBundleLoaded: Bool = false
     @Published var aotManifestCount: Int = 0
-    @Published var activeExecutionLabel: String = "ARM64 AOT Ready"
+    @Published var activeExecutionLabel: String = "Pre-compiled ARM64"
 
     let overlayFS: OverlayFSManager
     let recoveryFlasher: RecoveryZipFlasher
@@ -98,7 +107,6 @@ final class AndroidVMHost: ObservableObject {
         let fwDir = Bundle.main.privateFrameworksURL?.path ?? ""
         dp_runtime_configure_paths(fwDir, sharedFiles.sharedFolderURL.path, overlayFS.upperDir.path)
 
-        // Probe optional clean-room signed AOT frameworks bundled inside IPA
         if let fwURL = Bundle.main.privateFrameworksURL,
            let items = try? FileManager.default.contentsOfDirectory(at: fwURL, includingPropertiesForKeys: nil) {
             for item in items where item.lastPathComponent.hasPrefix("DroidPodAOT_") {
@@ -123,11 +131,11 @@ final class AndroidVMHost: ObservableObject {
         jitAvailable = st.jit_available
         aotBundleLoaded = st.aot_bundle_loaded
         if st.aot_bundle_loaded {
-            activeExecutionLabel = "ARM64 AOT Native"
+            activeExecutionLabel = "Native ARM64 Active"
         } else if st.jit_available {
-            activeExecutionLabel = "ARM64 TCG (JIT Active)"
+            activeExecutionLabel = "Fast Mode Active"
         } else {
-            activeExecutionLabel = "ARM64 No-JIT (CI AOT / TCI Fallback)"
+            activeExecutionLabel = "Standard Mode (No JIT)"
         }
     }
 
@@ -142,67 +150,162 @@ final class AndroidVMHost: ObservableObject {
         dp_runtime_push_touch(phase, Float(normX), Float(normY))
     }
 
+    var canLaunchFromSetup: Bool {
+        systemSlot != nil
+    }
+
     func checkExistingImage() {
         let targetURL = overlayFS.systemErofsURL
-        if FileManager.default.fileExists(atPath: targetURL.path),
-           let meta = inspectErofs(at: targetURL) {
-            self.erofsMetadata = meta
-            self.overlayFS.mountReadOnly()
-            self.recoveryFlasher.loadState(overlayFS: overlayFS)
-            self.refreshSystemDiscovery()
-            if self.recoveryFlasher.safeModeTriggered {
-                self.containerMode = .recoveryManager
-            } else {
+        if FileManager.default.fileExists(atPath: targetURL.path) {
+            let result = RomImageDetector.inspect(url: targetURL, expectedSlot: .system)
+            if result.valid {
+                systemSlot = RomSlotSelection(
+                    id: .system,
+                    fileName: "system.erofs",
+                    format: result.format,
+                    fileSizeBytes: result.fileSizeBytes,
+                    storedURL: targetURL,
+                    summary: result.friendlySummary,
+                    launcherHint: result.launcherHint,
+                    erofsMeta: result.erofsMeta
+                )
+                self.erofsMetadata = result.erofsMeta
+                self.overlayFS.mountReadOnly()
+                self.recoveryFlasher.loadState(overlayFS: overlayFS)
+                self.refreshSystemDiscovery()
                 self.containerMode = .livePlayer
                 self.recoveryFlasher.markBootSucceeded()
+                self.lifecycle = .running
+                return
             }
-            self.lifecycle = .running
-            return
         }
         self.lifecycle = .awaitingImage
     }
 
     @MainActor
-    func importSystemErofs(from pickedURL: URL) async {
+    func importRomSlot(_ slot: RomSlotKind, from pickedURL: URL) async {
+        slotError = nil
         setupError = nil
-        lifecycle = .importing
-        importProgressMessage = "Granting iOS Files access..."
+        busySlot = slot
+        defer { busySlot = nil }
 
         let granted = pickedURL.startAccessingSecurityScopedResource()
         defer {
             if granted { pickedURL.stopAccessingSecurityScopedResource() }
         }
 
+        let detection = RomImageDetector.inspect(url: pickedURL, expectedSlot: slot)
+        guard detection.valid else {
+            slotError = detection.errorMessage ?? "Could not use that file. Please try another ROM file."
+            return
+        }
+
         do {
             try overlayFS.prepareDirectories()
             sharedFiles.ensureFolders()
-            let destURL = overlayFS.systemErofsURL
 
-            importProgressMessage = "Verifying EROFS superblock (0xE0F5E1E2)..."
-            guard let preflightMeta = inspectErofs(at: pickedURL) else {
-                lifecycle = .awaitingImage
-                setupError = "Selected file is not a valid EROFS image (missing 0xE0F5E1E2 magic at offset 1024)."
-                return
+            let destFileName: String
+            switch slot {
+            case .system, .singleBundle:
+                destFileName = "system.erofs"
+            case .vendor:
+                destFileName = "vendor.img"
+            case .boot:
+                destFileName = "boot.img"
+            case .launcherApk:
+                destFileName = "launcher.apk"
             }
 
-            importProgressMessage = "Staging system.erofs into DroidPod container..."
+            let destURL = overlayFS.androidRootDir.appendingPathComponent(destFileName)
             if FileManager.default.fileExists(atPath: destURL.path) {
                 try FileManager.default.removeItem(at: destURL)
             }
             try FileManager.default.copyItem(at: pickedURL, to: destURL)
 
-            importProgressMessage = "Binding Shared iOS Files & scanning Launcher APK..."
-            overlayFS.mountReadOnly()
-            erofsMetadata = preflightMeta
-            recoveryFlasher.loadState(overlayFS: overlayFS)
-            configureRuntimeShim()
-            refreshSystemDiscovery()
-            containerMode = .livePlayer
-            lifecycle = .running
-            importProgressMessage = ""
+            let selection = RomSlotSelection(
+                id: slot == .singleBundle ? .system : slot,
+                fileName: pickedURL.lastPathComponent,
+                format: detection.format,
+                fileSizeBytes: detection.fileSizeBytes,
+                storedURL: destURL,
+                summary: detection.friendlySummary,
+                launcherHint: detection.launcherHint,
+                erofsMeta: detection.erofsMeta
+            )
+
+            switch slot {
+            case .system, .singleBundle:
+                systemSlot = selection
+                erofsMetadata = detection.erofsMeta ?? ErofsMetadata(
+                    volumeName: pickedURL.deletingPathExtension().lastPathComponent,
+                    blockSize: 4096,
+                    totalBlocks: UInt32(max(1, detection.fileSizeBytes / 4096)),
+                    totalInodes: 0,
+                    uuid: "",
+                    fileSizeBytes: detection.fileSizeBytes
+                )
+                if let hint = detection.launcherHint, launcherSlot == nil {
+                    detectedLauncherName = hint
+                }
+            case .vendor:
+                vendorSlot = selection
+            case .boot:
+                bootSlot = selection
+            case .launcherApk:
+                launcherSlot = selection
+                if let hint = detection.launcherHint {
+                    detectedLauncherName = hint
+                }
+                _ = await installApkFromFiles(url: destURL)
+            }
         } catch {
-            lifecycle = .awaitingImage
-            setupError = "Failed to import system.erofs: \(error.localizedDescription)"
+            slotError = "Couldn't save that file: \(error.localizedDescription)"
+        }
+    }
+
+    @MainActor
+    func clearRomSlot(_ slot: RomSlotKind) {
+        switch slot {
+        case .system, .singleBundle: systemSlot = nil
+        case .vendor: vendorSlot = nil
+        case .boot: bootSlot = nil
+        case .launcherApk: launcherSlot = nil
+        }
+    }
+
+    @MainActor
+    func launchFromSetup() {
+        guard systemSlot != nil else {
+            slotError = "Choose a System image (or a single .erofs / .zip ROM) first."
+            return
+        }
+        lifecycle = .booting
+        overlayFS.mountReadOnly()
+        recoveryFlasher.loadState(overlayFS: overlayFS)
+        configureRuntimeShim()
+        refreshSystemDiscovery()
+        if let hint = launcherSlot?.launcherHint ?? systemSlot?.launcherHint {
+            detectedLauncherName = hint
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            self.containerMode = .livePlayer
+            self.activeApp = nil
+            self.showRecents = false
+            self.lifecycle = .running
+        }
+    }
+
+    func reopenSetupWizard() {
+        showControlSheet = false
+        lifecycle = .awaitingImage
+    }
+
+    @MainActor
+    func importSystemErofs(from pickedURL: URL) async {
+        await importRomSlot(.system, from: pickedURL)
+        if systemSlot != nil {
+            launchFromSetup()
         }
     }
 

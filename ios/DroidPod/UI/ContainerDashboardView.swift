@@ -25,12 +25,13 @@ struct ContainerDashboardView: View {
     @State private var activeImportKind: ActiveFileImportKind?
     @State private var isImporterPresented = false
     @State private var hideNavBar = false
+    @State private var showAdvancedTools = false
     @State private var toastMessage: String?
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                // Live Vulkan / MoltenVK 60/120Hz Metal Presentation Surface
+                // Live 60/120 Hz Metal / MoltenVK Presentation Surface
                 VulkanMetalViewport(
                     targetHz: vmHost.targetRefreshHz,
                     onTelemetry: { fps, device, api, supports120 in
@@ -49,7 +50,7 @@ struct ContainerDashboardView: View {
                 )
                 .ignoresSafeArea()
 
-                // Foreground Container Content
+                // Full-Screen Android Home / App Content
                 VStack(spacing: 0) {
                     if vmHost.lifecycle == .stopped {
                         stoppedOverlay
@@ -88,7 +89,7 @@ struct ContainerDashboardView: View {
                             onOpenApp: { app in vmHost.openApp(app) },
                             onAddHomeShortcut: addHomeShortcut
                         )
-                        .opacity(0.96)
+                        .opacity(0.97)
                     }
 
                     if !hideNavBar && vmHost.lifecycle == .running {
@@ -97,27 +98,29 @@ struct ContainerDashboardView: View {
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
 
-                // Twoyi-style Floating Edge Control Handle
+                // Single Floating Menu Button (Twoyi-style)
                 VStack {
                     Spacer()
                     HStack {
                         Spacer()
                         Button {
                             vmHost.refreshRuntimeStatus()
+                            showAdvancedTools = false
                             vmHost.showControlSheet = true
                         } label: {
-                            Image(systemName: "slider.horizontal.3")
-                                .font(.system(size: 16, weight: .semibold))
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 18, weight: .semibold))
                                 .foregroundColor(.white)
-                                .frame(width: 42, height: 42)
+                                .frame(width: 44, height: 44)
                                 .background(Color.black.opacity(0.68))
                                 .overlay(
-                                    Circle().stroke(Color.white.opacity(0.2), lineWidth: 1)
+                                    Circle().stroke(Color.white.opacity(0.22), lineWidth: 1)
                                 )
                                 .clipShape(Circle())
                         }
-                        .padding(.trailing, 14)
-                        .padding(.bottom, hideNavBar ? 20 : 62)
+                        .accessibilityLabel("Open quick menu")
+                        .padding(.trailing, 16)
+                        .padding(.bottom, hideNavBar ? 24 : 66)
                     }
                 }
 
@@ -127,14 +130,14 @@ struct ContainerDashboardView: View {
                             .font(.caption.weight(.medium))
                             .foregroundColor(.white)
                             .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(Color.black.opacity(0.86))
+                            .padding(.vertical, 9)
+                            .background(Color.black.opacity(0.88))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 8)
+                                RoundedRectangle(cornerRadius: 10)
                                     .stroke(Color.white.opacity(0.16), lineWidth: 1)
                             )
-                            .cornerRadius(8)
-                            .padding(.top, 12)
+                            .cornerRadius(10)
+                            .padding(.top, 14)
                         Spacer()
                     }
                     .transition(.opacity)
@@ -143,7 +146,7 @@ struct ContainerDashboardView: View {
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .sheet(isPresented: $vmHost.showControlSheet) {
-            twoyiControlSheet
+            simpleQuickMenuSheet
         }
         .sheet(isPresented: $vmHost.showSharedFiles) {
             SharedFilesSheetView(
@@ -165,7 +168,7 @@ struct ContainerDashboardView: View {
                 switch kind {
                 case .erofsImage:
                     await vmHost.importSystemErofs(from: url)
-                    showToast("Loaded custom system.erofs")
+                    showToast("Loaded new ROM file")
                 case .apkPackage:
                     let msg = await vmHost.installApkFromFiles(url: url)
                     showToast(msg)
@@ -174,128 +177,115 @@ struct ContainerDashboardView: View {
                     let ok = await recoveryFlasher.flashZip(from: url, overlayFS: overlayFS)
                     if ok {
                         vmHost.refreshSystemDiscovery()
-                        showToast("Flashed ZIP to OverlayFS")
+                        showToast("Installed ZIP package")
                     } else {
-                        showToast("Flash failed — check Recovery console")
+                        showToast("Could not install ZIP — open Advanced Tools")
                     }
                 }
             }
         }
     }
 
-    private var twoyiControlSheet: some View {
+    // Simple, Zero-Jargon Floating Menu
+    private var simpleQuickMenuSheet: some View {
         NavigationView {
             List {
-                Section("Display & Vulkan Engine") {
-                    HStack {
-                        Text("Graphics")
-                        Spacer()
-                        Text(vmHost.gfxApiVersion)
-                            .font(.caption.monospaced())
-                            .foregroundColor(.blue)
-                    }
-                    HStack {
-                        Text("GPU")
-                        Spacer()
-                        Text(vmHost.gfxDeviceName)
-                            .font(.caption.monospaced())
-                            .foregroundColor(.gray)
-                            .lineLimit(1)
-                    }
-                    HStack {
-                        Text("Measured FPS")
-                        Spacer()
-                        Text(String(format: "%.1f fps", vmHost.measuredFps))
-                            .font(.caption.monospaced())
-                            .foregroundColor(.green)
-                    }
-                    Picker("Target Refresh", selection: $vmHost.targetRefreshHz) {
-                        Text("60 Hz").tag(60)
-                        Text("120 Hz ProMotion").tag(120)
-                    }
-                    .pickerStyle(.segmented)
-                    Toggle("Hide Bottom Nav Bar (Fullscreen)", isOn: $hideNavBar)
-                }
-
-                Section("ARM64 AOT Runtime") {
-                    HStack {
-                        Text("Execution Mode")
-                        Spacer()
-                        Text(vmHost.activeExecutionLabel)
-                            .font(.caption2.monospaced())
-                            .foregroundColor(vmHost.aotBundleLoaded ? .green : .orange)
-                    }
-                    HStack {
-                        Text("Pre-translated APKs")
-                        Spacer()
-                        Text("\(vmHost.aotManifestCount)")
-                            .font(.caption.monospaced())
-                    }
-                    HStack {
-                        Text("OverlayFS")
-                        Spacer()
-                        Text(overlayFS.mountState.rawValue)
-                            .font(.caption2.monospaced())
-                            .foregroundColor(overlayFS.mountState == .mountedRW ? .orange : .green)
-                    }
-                }
-
-                Section("Quick Switch") {
-                    Button {
-                        vmHost.containerMode = .livePlayer
-                        vmHost.activeApp = nil
-                        vmHost.showControlSheet = false
-                    } label: {
-                        Label("Live Android Launcher", systemImage: "square.grid.2x2")
-                    }
-                    Button {
-                        vmHost.containerMode = .recoveryManager
-                        vmHost.showControlSheet = false
-                    } label: {
-                        Label("TWRP & KernelSU/Magisk Recovery", systemImage: "bolt.shield")
-                    }
-                    Button {
-                        vmHost.showControlSheet = false
-                        vmHost.showSharedFiles = true
-                    } label: {
-                        Label("Shared iOS Files Bridge", systemImage: "folder")
-                    }
+                Section("Quick Actions") {
                     Button {
                         vmHost.showControlSheet = false
                         activeImportKind = .apkPackage
                         isImporterPresented = true
                     } label: {
-                        Label("Install ARM64 APK from Files", systemImage: "plus.app")
+                        Label("Install an App (.apk)", systemImage: "plus.app")
                     }
+
                     Button {
                         vmHost.showControlSheet = false
-                        activeImportKind = .zipPackage
-                        isImporterPresented = true
+                        vmHost.showSharedFiles = true
                     } label: {
-                        Label("Flash Recovery ZIP (GApps / Module)", systemImage: "archivebox")
+                        Label("Shared iPhone Files", systemImage: "folder")
+                    }
+
+                    Button {
+                        vmHost.containerMode = .livePlayer
+                        vmHost.activeApp = nil
+                        vmHost.showControlSheet = false
+                    } label: {
+                        Label("Go to Home Screen", systemImage: "square.grid.2x2")
                     }
                 }
 
-                Section("Container Power") {
-                    Button("Reboot to Android") {
+                Section("Display Smoothness") {
+                    Picker("Screen Speed", selection: $vmHost.targetRefreshHz) {
+                        Text("60 Hz").tag(60)
+                        Text("120 Hz Smooth").tag(120)
+                    }
+                    .pickerStyle(.segmented)
+
+                    Toggle("Hide Bottom Buttons", isOn: $hideNavBar)
+                }
+
+                Section("Power & ROM") {
+                    Button("Restart Android") {
                         vmHost.showControlSheet = false
                         vmHost.bootContainer(into: .livePlayer)
                     }
-                    Button("Reboot to Recovery") {
-                        vmHost.showControlSheet = false
-                        vmHost.bootContainer(into: .recoveryManager)
+
+                    Button("Change ROM Files") {
+                        vmHost.reopenSetupWizard()
                     }
-                    Button("Replace system.erofs from Files") {
-                        vmHost.showControlSheet = false
-                        activeImportKind = .erofsImage
-                        isImporterPresented = true
-                    }
-                    Button("Power Off Container", role: .destructive) {
+
+                    Button("Turn Off", role: .destructive) {
                         vmHost.stopContainer()
                     }
                 }
+
+                Section {
+                    DisclosureGroup("Advanced Tools", isExpanded: $showAdvancedTools) {
+                        Button {
+                            vmHost.containerMode = .recoveryManager
+                            vmHost.showControlSheet = false
+                        } label: {
+                            Label("Recovery & Root Modules", systemImage: "bolt.shield")
+                        }
+
+                        Button {
+                            vmHost.showControlSheet = false
+                            activeImportKind = .zipPackage
+                            isImporterPresented = true
+                        } label: {
+                            Label("Install ZIP Add-on", systemImage: "archivebox")
+                        }
+
+                        HStack {
+                            Text("Graphics")
+                            Spacer()
+                            Text(vmHost.gfxApiVersion)
+                                .font(.caption.monospaced())
+                                .foregroundColor(.secondary)
+                        }
+
+                        HStack {
+                            Text("Refresh Rate")
+                            Spacer()
+                            Text(String(format: "%.0f fps", vmHost.measuredFps))
+                                .font(.caption.monospaced())
+                                .foregroundColor(.secondary)
+                        }
+
+                        HStack {
+                            Text("Run Mode")
+                            Spacer()
+                            Text(vmHost.activeExecutionLabel)
+                                .font(.caption2.monospaced())
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                } footer: {
+                    Text("All technical tools stay tucked inside Advanced Tools so the main screen stays simple.")
+                }
             }
-            .navigationTitle("DroidPod Controls")
+            .navigationTitle("Quick Menu")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -315,69 +305,67 @@ struct ContainerDashboardView: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(vmHost.activeApp != nil || vmHost.showRecents || vmHost.containerMode == .recoveryManager ? .white : .gray)
-                    .frame(width: 64, height: 38)
+                    .frame(width: 68, height: 44)
             }
+            .accessibilityLabel("Back")
             Spacer()
             Button {
                 vmHost.navigateHome()
             } label: {
                 Circle()
-                    .stroke(Color.white.opacity(0.88), lineWidth: 2)
+                    .stroke(Color.white.opacity(0.9), lineWidth: 2)
                     .frame(width: 18, height: 18)
-                    .frame(width: 64, height: 38)
+                    .frame(width: 68, height: 44)
             }
+            .accessibilityLabel("Home")
             Spacer()
             Button {
                 vmHost.toggleRecents()
             } label: {
                 RoundedRectangle(cornerRadius: 3)
-                    .stroke(Color.white.opacity(0.88), lineWidth: 2)
+                    .stroke(Color.white.opacity(0.9), lineWidth: 2)
                     .frame(width: 15, height: 15)
-                    .frame(width: 64, height: 38)
+                    .frame(width: 68, height: 44)
             }
+            .accessibilityLabel("Recent apps")
             Spacer()
         }
-        .padding(.vertical, 4)
-        .background(Color.black.opacity(0.75))
+        .background(Color.black.opacity(0.76))
         .overlay(Divider().background(Color.white.opacity(0.1)), alignment: .top)
     }
 
     private var bootingOverlay: some View {
         VStack(spacing: 14) {
             ProgressView().tint(.white)
-            Text("Starting \(vmHost.detectedLauncherName)...")
+            Text("Opening \(vmHost.detectedLauncherName)...")
                 .font(.subheadline.weight(.medium))
                 .foregroundColor(.white)
-            Text("\(vmHost.gfxApiVersion) · \(vmHost.targetRefreshHz) Hz")
-                .font(.caption.monospaced())
-                .foregroundColor(.gray)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(red: 0.04, green: 0.06, blue: 0.09))
+        .background(Color(red: 0.043, green: 0.059, blue: 0.090))
     }
 
     private var stoppedOverlay: some View {
         VStack(spacing: 16) {
             Image(systemName: "power")
                 .font(.system(size: 34))
-                .foregroundColor(.blue)
-            Text("Container Powered Off")
+                .foregroundColor(Color(red: 0.23, green: 0.51, blue: 0.96))
+            Text("Android is turned off")
                 .font(.headline)
                 .foregroundColor(.white)
             HStack(spacing: 12) {
-                Button("Boot Android") {
+                Button("Launch Android") {
                     vmHost.bootContainer(into: .livePlayer)
                 }
                 .buttonStyle(.borderedProminent)
-                Button("Recovery") {
-                    vmHost.bootContainer(into: .recoveryManager)
+                Button("Change ROM") {
+                    vmHost.reopenSetupWizard()
                 }
                 .buttonStyle(.bordered)
-                .tint(.orange)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(red: 0.04, green: 0.06, blue: 0.09))
+        .background(Color(red: 0.043, green: 0.059, blue: 0.090))
     }
 
     private var recentsView: some View {
@@ -400,7 +388,7 @@ struct ContainerDashboardView: View {
 
             if vmHost.recentApps.isEmpty {
                 Spacer()
-                Text("No recent apps open")
+                Text("No apps opened yet")
                     .font(.subheadline)
                     .foregroundColor(.gray)
                     .frame(maxWidth: .infinity)
@@ -410,9 +398,9 @@ struct ContainerDashboardView: View {
                     VStack(spacing: 12) {
                         ForEach(vmHost.recentApps) { recent in
                             HStack(spacing: 12) {
-                                RoundedRectangle(cornerRadius: 10)
+                                RoundedRectangle(cornerRadius: 12)
                                     .fill(Color(droidHex: recent.accentHex))
-                                    .frame(width: 40, height: 40)
+                                    .frame(width: 44, height: 44)
                                     .overlay(
                                         Text(String(recent.displayName.prefix(1)))
                                             .font(.headline.bold())
@@ -422,8 +410,8 @@ struct ContainerDashboardView: View {
                                     Text(recent.displayName)
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundColor(.white)
-                                    Text(recent.packageName)
-                                        .font(.caption.monospaced())
+                                    Text("Android App")
+                                        .font(.caption)
                                         .foregroundColor(.gray)
                                 }
                                 Spacer()
@@ -433,7 +421,7 @@ struct ContainerDashboardView: View {
                             }
                             .padding(12)
                             .background(Color(red: 0.08, green: 0.11, blue: 0.16))
-                            .cornerRadius(12)
+                            .cornerRadius(14)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -441,7 +429,7 @@ struct ContainerDashboardView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(red: 0.04, green: 0.06, blue: 0.09))
+        .background(Color(red: 0.043, green: 0.059, blue: 0.090))
     }
 
     private func addHomeShortcut(_ app: AndroidAppEntry) {
@@ -450,7 +438,7 @@ struct ContainerDashboardView: View {
             packageName: app.packageName,
             accentHex: app.accentHex
         ) {
-            showToast("Installing shortcut for \(app.displayName)...")
+            showToast("Adding \(app.displayName) shortcut...")
             openURL(profileURL)
         }
     }

@@ -38,12 +38,12 @@ struct LauncherDesktopView: View {
                         .foregroundColor(.blue)
                     Text("·")
                         .foregroundColor(.gray)
-                    Text(vmHost.propValue(for: "ro.product.model", fallback: "Twoyi Container"))
+                    Text(vmHost.detectedLauncherName)
                         .font(.caption)
                         .foregroundColor(Color(white: 0.72))
                     Spacer()
                     Text("\(vmHost.installedApps.count) apps")
-                        .font(.caption.monospaced())
+                        .font(.caption.monospacedDigit())
                         .foregroundColor(Color(white: 0.6))
                 }
 
